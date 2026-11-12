@@ -1,0 +1,723 @@
+import 'package:flutter/material.dart';
+
+import '../core/calc_methods.dart';
+import '../core/prayer_models.dart';
+
+T _enumByName<T extends Enum>(List<T> values, Object? name, T fallback) {
+  for (final v in values) {
+    if (v.name == name) return v;
+  }
+  return fallback;
+}
+
+int _int(Object? v, int fallback) => v is num ? v.toInt() : fallback;
+double _dbl(Object? v, double fallback) => v is num ? v.toDouble() : fallback;
+bool _bool(Object? v, bool fallback) => v is bool ? v : fallback;
+String _str(Object? v, String fallback) => v is String ? v : fallback;
+
+// ---------------------------------------------------------------------------
+// Location
+// ---------------------------------------------------------------------------
+
+enum LocationSource { gps, search, manual, ip, mosque }
+
+class LocationInfo {
+  final String name;
+  final String country;
+  final String countryCode;
+  final double latitude;
+  final double longitude;
+  final String timezone;
+  final LocationSource source;
+
+  const LocationInfo({
+    required this.name,
+    required this.country,
+    required this.countryCode,
+    required this.latitude,
+    required this.longitude,
+    required this.timezone,
+    required this.source,
+  });
+
+  String get display => country.isEmpty || name == country ? name : '$name, $country';
+  String get coords => '${latitude.toStringAsFixed(4)}°, ${longitude.toStringAsFixed(4)}°';
+
+  LocationInfo copyWith({String? name, String? country, String? countryCode, String? timezone, LocationSource? source}) =>
+      LocationInfo(
+        name: name ?? this.name,
+        country: country ?? this.country,
+        countryCode: countryCode ?? this.countryCode,
+        latitude: latitude,
+        longitude: longitude,
+        timezone: timezone ?? this.timezone,
+        source: source ?? this.source,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'country': country,
+        'cc': countryCode,
+        'lat': latitude,
+        'lng': longitude,
+        'tz': timezone,
+        'src': source.name,
+      };
+
+  static LocationInfo? fromJson(Object? j) {
+    if (j is! Map) return null;
+    return LocationInfo(
+      name: _str(j['name'], 'My location'),
+      country: _str(j['country'], ''),
+      countryCode: _str(j['cc'], ''),
+      latitude: _dbl(j['lat'], 21.4225),
+      longitude: _dbl(j['lng'], 39.8262),
+      timezone: _str(j['tz'], ''),
+      source: _enumByName(LocationSource.values, j['src'], LocationSource.manual),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Alerts
+// ---------------------------------------------------------------------------
+
+enum AlertStyle {
+  off('Off', Icons.notifications_off_outlined),
+  notification('Notification', Icons.notifications_active_outlined),
+  alarm('Full alarm', Icons.alarm_rounded);
+
+  const AlertStyle(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+/// Built-in sounds. `system` = the device's default alarm tone (Android) or
+/// default chime (Windows). `custom` uses [AlertConfig.customSound].
+enum AlertSound {
+  chime('Soft chime'),
+  bells('Gentle bells'),
+  dawn('Dawn melody'),
+  alarm('Classic alarm'),
+  system('System default'),
+  silent('Silent'),
+  custom('Custom file…');
+
+  const AlertSound(this.label);
+  final String label;
+}
+
+/// Keys for everything that can raise an alert.
+enum AlertKey {
+  fajr('Fajr', Icons.nights_stay_rounded),
+  sunrise('Sunrise (Fajr ends)', Icons.wb_twilight_rounded),
+  dhuhr("Dhuhr / Jumu'ah", Icons.wb_sunny_rounded),
+  asr('Asr', Icons.sunny_snowing),
+  maghrib('Maghrib', Icons.wb_twilight),
+  isha('Isha', Icons.bedtime_rounded),
+  tahajjud('Tahajjud (last third)', Icons.auto_awesome_rounded),
+  duha('Ishraq / Duha', Icons.light_mode_rounded),
+  suhoor('Suhoor (Imsak)', Icons.free_breakfast_rounded),
+  forbidden('Prohibited times', Icons.do_not_disturb_on_rounded),
+  friday('Friday · Surah al-Kahf', Icons.menu_book_rounded);
+
+  const AlertKey(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  bool get isPrayer => index <= AlertKey.isha.index && this != AlertKey.sunrise;
+  Prayer? get prayer => switch (this) {
+        AlertKey.fajr => Prayer.fajr,
+        AlertKey.sunrise => Prayer.sunrise,
+        AlertKey.dhuhr => Prayer.dhuhr,
+        AlertKey.asr => Prayer.asr,
+        AlertKey.maghrib => Prayer.maghrib,
+        AlertKey.isha => Prayer.isha,
+        _ => null,
+      };
+}
+
+class AlertConfig {
+  final AlertStyle style;
+  final AlertSound sound;
+  final String customSound;
+  final bool vibrate;
+
+  /// Extra reminder N minutes before the time (0 = off).
+  final int preMinutes;
+
+  /// Ring at the active mosque's iqamah time instead of the adhan time.
+  final bool atIqamah;
+
+  /// Extra reminder N minutes before iqamah (0 = off).
+  final int iqamahReminder;
+
+  /// Custom message shown in the notification / alarm (empty = default).
+  final String message;
+
+  const AlertConfig({
+    this.style = AlertStyle.notification,
+    this.sound = AlertSound.chime,
+    this.customSound = '',
+    this.vibrate = true,
+    this.preMinutes = 0,
+    this.atIqamah = false,
+    this.iqamahReminder = 0,
+    this.message = '',
+  });
+
+  bool get enabled => style != AlertStyle.off;
+
+  AlertConfig copyWith({
+    AlertStyle? style,
+    AlertSound? sound,
+    String? customSound,
+    bool? vibrate,
+    int? preMinutes,
+    bool? atIqamah,
+    int? iqamahReminder,
+    String? message,
+  }) =>
+      AlertConfig(
+        style: style ?? this.style,
+        sound: sound ?? this.sound,
+        customSound: customSound ?? this.customSound,
+        vibrate: vibrate ?? this.vibrate,
+        preMinutes: preMinutes ?? this.preMinutes,
+        atIqamah: atIqamah ?? this.atIqamah,
+        iqamahReminder: iqamahReminder ?? this.iqamahReminder,
+        message: message ?? this.message,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'style': style.name,
+        'sound': sound.name,
+        'custom': customSound,
+        'vib': vibrate,
+        'pre': preMinutes,
+        'iqamah': atIqamah,
+        'iqr': iqamahReminder,
+        'msg': message,
+      };
+
+  static AlertConfig fromJson(Object? j, AlertConfig fallback) {
+    if (j is! Map) return fallback;
+    return AlertConfig(
+      style: _enumByName(AlertStyle.values, j['style'], fallback.style),
+      sound: _enumByName(AlertSound.values, j['sound'], fallback.sound),
+      customSound: _str(j['custom'], ''),
+      vibrate: _bool(j['vib'], fallback.vibrate),
+      preMinutes: _int(j['pre'], fallback.preMinutes),
+      atIqamah: _bool(j['iqamah'], false),
+      iqamahReminder: _int(j['iqr'], 0),
+      message: _str(j['msg'], ''),
+    );
+  }
+
+  static AlertConfig defaultFor(AlertKey k) => switch (k) {
+        AlertKey.fajr => const AlertConfig(style: AlertStyle.alarm, sound: AlertSound.dawn, preMinutes: 0),
+        AlertKey.dhuhr || AlertKey.asr || AlertKey.maghrib || AlertKey.isha => const AlertConfig(),
+        AlertKey.sunrise => const AlertConfig(style: AlertStyle.notification, preMinutes: 15, sound: AlertSound.chime),
+        AlertKey.tahajjud => const AlertConfig(style: AlertStyle.off, sound: AlertSound.bells),
+        AlertKey.duha => const AlertConfig(style: AlertStyle.off),
+        AlertKey.suhoor => const AlertConfig(style: AlertStyle.alarm, sound: AlertSound.bells, preMinutes: 30),
+        AlertKey.forbidden => const AlertConfig(style: AlertStyle.off, sound: AlertSound.silent),
+        AlertKey.friday => const AlertConfig(style: AlertStyle.notification, preMinutes: 120),
+      };
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+enum AppPalette {
+  sky('Sky', Color(0xFF0EA5E9)),
+  azure('Azure', Color(0xFF2563EB)),
+  ocean('Ocean', Color(0xFF0369A1)),
+  lagoon('Lagoon', Color(0xFF0891B2)),
+  periwinkle('Periwinkle', Color(0xFF4F6BED));
+
+  const AppPalette(this.label, this.seed);
+  final String label;
+  final Color seed;
+}
+
+enum DataSource {
+  api('Online · Aladhan API', 'Accurate, official tables; cached for offline use'),
+  offline('Offline · built-in engine', 'Calculated on-device, works without internet');
+
+  const DataSource(this.label, this.detail);
+  final String label;
+  final String detail;
+}
+
+class AppSettings {
+  // Appearance
+  final ThemeMode themeMode;
+  final AppPalette palette;
+  final bool pureBlack;
+  final bool use24h;
+  final bool showSeconds;
+  final bool showArabic;
+  final bool dynamicSky;
+  final bool haptics;
+
+  // Location
+  final LocationInfo? location;
+  final bool autoLocation;
+
+  // Calculation
+  final DataSource source;
+  final int methodId;
+  final bool autoMethod;
+  final Madhab madhab;
+  final HighLatitudeRule highLatRule;
+  final MidnightMode midnightMode;
+  final Map<Prayer, int> adjustments;
+  final int forbiddenSunrise;
+  final int forbiddenZawal;
+  final int forbiddenSunset;
+  final bool showNaflMakruh;
+  final int imsakMinutes;
+  final int hijriAdjust;
+  final bool hijriAfterMaghrib;
+
+  // Alerts
+  final Map<AlertKey, AlertConfig> alerts;
+  final int snoozeMinutes;
+  final int alarmDuration;
+  final bool suhoorOnlyRamadan;
+  final bool persistentNotification;
+  final bool alarmClockMode;
+
+  // Tracker
+  final bool trackExtras;
+  final bool askAfterPrayer;
+
+  // Windows
+  final bool launchAtStartup;
+  final bool startMinimized;
+  final bool closeToTray;
+  final bool popupOnTop;
+
+  final bool onboarded;
+  final String? activeMosqueId;
+
+  const AppSettings({
+    this.themeMode = ThemeMode.system,
+    this.palette = AppPalette.sky,
+    this.pureBlack = false,
+    this.use24h = false,
+    this.showSeconds = true,
+    this.showArabic = true,
+    this.dynamicSky = true,
+    this.haptics = true,
+    this.location,
+    this.autoLocation = false,
+    this.source = DataSource.api,
+    this.methodId = 3,
+    this.autoMethod = true,
+    this.madhab = Madhab.hanafi,
+    this.highLatRule = HighLatitudeRule.angleBased,
+    this.midnightMode = MidnightMode.standard,
+    this.adjustments = const {},
+    this.forbiddenSunrise = 15,
+    this.forbiddenZawal = 15,
+    this.forbiddenSunset = 15,
+    this.showNaflMakruh = true,
+    this.imsakMinutes = 10,
+    this.hijriAdjust = 0,
+    this.hijriAfterMaghrib = false,
+    this.alerts = const {},
+    this.snoozeMinutes = 5,
+    this.alarmDuration = 3,
+    this.suhoorOnlyRamadan = true,
+    this.persistentNotification = false,
+    this.alarmClockMode = true,
+    this.trackExtras = true,
+    this.askAfterPrayer = false,
+    this.launchAtStartup = true,
+    this.startMinimized = true,
+    this.closeToTray = true,
+    this.popupOnTop = true,
+    this.onboarded = false,
+    this.activeMosqueId,
+  });
+
+  CalcMethod get method => CalcMethod.byId(methodId);
+  AlertConfig alert(AlertKey k) => alerts[k] ?? AlertConfig.defaultFor(k);
+  int adjust(Prayer p) => adjustments[p] ?? 0;
+
+  AppSettings copyWith({
+    ThemeMode? themeMode,
+    AppPalette? palette,
+    bool? pureBlack,
+    bool? use24h,
+    bool? showSeconds,
+    bool? showArabic,
+    bool? dynamicSky,
+    bool? haptics,
+    LocationInfo? location,
+    bool? autoLocation,
+    DataSource? source,
+    int? methodId,
+    bool? autoMethod,
+    Madhab? madhab,
+    HighLatitudeRule? highLatRule,
+    MidnightMode? midnightMode,
+    Map<Prayer, int>? adjustments,
+    int? forbiddenSunrise,
+    int? forbiddenZawal,
+    int? forbiddenSunset,
+    bool? showNaflMakruh,
+    int? imsakMinutes,
+    int? hijriAdjust,
+    bool? hijriAfterMaghrib,
+    Map<AlertKey, AlertConfig>? alerts,
+    int? snoozeMinutes,
+    int? alarmDuration,
+    bool? suhoorOnlyRamadan,
+    bool? persistentNotification,
+    bool? alarmClockMode,
+    bool? trackExtras,
+    bool? askAfterPrayer,
+    bool? launchAtStartup,
+    bool? startMinimized,
+    bool? closeToTray,
+    bool? popupOnTop,
+    bool? onboarded,
+    String? activeMosqueId,
+    bool clearActiveMosque = false,
+  }) =>
+      AppSettings(
+        themeMode: themeMode ?? this.themeMode,
+        palette: palette ?? this.palette,
+        pureBlack: pureBlack ?? this.pureBlack,
+        use24h: use24h ?? this.use24h,
+        showSeconds: showSeconds ?? this.showSeconds,
+        showArabic: showArabic ?? this.showArabic,
+        dynamicSky: dynamicSky ?? this.dynamicSky,
+        haptics: haptics ?? this.haptics,
+        location: location ?? this.location,
+        autoLocation: autoLocation ?? this.autoLocation,
+        source: source ?? this.source,
+        methodId: methodId ?? this.methodId,
+        autoMethod: autoMethod ?? this.autoMethod,
+        madhab: madhab ?? this.madhab,
+        highLatRule: highLatRule ?? this.highLatRule,
+        midnightMode: midnightMode ?? this.midnightMode,
+        adjustments: adjustments ?? this.adjustments,
+        forbiddenSunrise: forbiddenSunrise ?? this.forbiddenSunrise,
+        forbiddenZawal: forbiddenZawal ?? this.forbiddenZawal,
+        forbiddenSunset: forbiddenSunset ?? this.forbiddenSunset,
+        showNaflMakruh: showNaflMakruh ?? this.showNaflMakruh,
+        imsakMinutes: imsakMinutes ?? this.imsakMinutes,
+        hijriAdjust: hijriAdjust ?? this.hijriAdjust,
+        hijriAfterMaghrib: hijriAfterMaghrib ?? this.hijriAfterMaghrib,
+        alerts: alerts ?? this.alerts,
+        snoozeMinutes: snoozeMinutes ?? this.snoozeMinutes,
+        alarmDuration: alarmDuration ?? this.alarmDuration,
+        suhoorOnlyRamadan: suhoorOnlyRamadan ?? this.suhoorOnlyRamadan,
+        persistentNotification: persistentNotification ?? this.persistentNotification,
+        alarmClockMode: alarmClockMode ?? this.alarmClockMode,
+        trackExtras: trackExtras ?? this.trackExtras,
+        askAfterPrayer: askAfterPrayer ?? this.askAfterPrayer,
+        launchAtStartup: launchAtStartup ?? this.launchAtStartup,
+        startMinimized: startMinimized ?? this.startMinimized,
+        closeToTray: closeToTray ?? this.closeToTray,
+        popupOnTop: popupOnTop ?? this.popupOnTop,
+        onboarded: onboarded ?? this.onboarded,
+        activeMosqueId: clearActiveMosque ? null : (activeMosqueId ?? this.activeMosqueId),
+      );
+
+  AppSettings withAlert(AlertKey k, AlertConfig c) => copyWith(alerts: {...alerts, k: c});
+  AppSettings withAdjust(Prayer p, int v) => copyWith(adjustments: {...adjustments, p: v});
+
+  Map<String, dynamic> toJson() => {
+        'themeMode': themeMode.name,
+        'palette': palette.name,
+        'pureBlack': pureBlack,
+        'use24h': use24h,
+        'showSeconds': showSeconds,
+        'showArabic': showArabic,
+        'dynamicSky': dynamicSky,
+        'haptics': haptics,
+        'location': location?.toJson(),
+        'autoLocation': autoLocation,
+        'source': source.name,
+        'methodId': methodId,
+        'autoMethod': autoMethod,
+        'madhab': madhab.name,
+        'highLatRule': highLatRule.name,
+        'midnightMode': midnightMode.name,
+        'adjustments': {for (final e in adjustments.entries) e.key.name: e.value},
+        'forbiddenSunrise': forbiddenSunrise,
+        'forbiddenZawal': forbiddenZawal,
+        'forbiddenSunset': forbiddenSunset,
+        'showNaflMakruh': showNaflMakruh,
+        'imsakMinutes': imsakMinutes,
+        'hijriAdjust': hijriAdjust,
+        'hijriAfterMaghrib': hijriAfterMaghrib,
+        'alerts': {for (final e in alerts.entries) e.key.name: e.value.toJson()},
+        'snoozeMinutes': snoozeMinutes,
+        'alarmDuration': alarmDuration,
+        'suhoorOnlyRamadan': suhoorOnlyRamadan,
+        'persistentNotification': persistentNotification,
+        'alarmClockMode': alarmClockMode,
+        'trackExtras': trackExtras,
+        'askAfterPrayer': askAfterPrayer,
+        'launchAtStartup': launchAtStartup,
+        'startMinimized': startMinimized,
+        'closeToTray': closeToTray,
+        'popupOnTop': popupOnTop,
+        'onboarded': onboarded,
+        'activeMosqueId': activeMosqueId,
+      };
+
+  static AppSettings fromJson(Map<String, dynamic> j) {
+    const d = AppSettings();
+    final adj = <Prayer, int>{};
+    final aj = j['adjustments'];
+    if (aj is Map) {
+      for (final p in Prayer.values) {
+        if (aj[p.name] is num) adj[p] = (aj[p.name] as num).toInt();
+      }
+    }
+    final alerts = <AlertKey, AlertConfig>{};
+    final al = j['alerts'];
+    if (al is Map) {
+      for (final k in AlertKey.values) {
+        if (al[k.name] != null) alerts[k] = AlertConfig.fromJson(al[k.name], AlertConfig.defaultFor(k));
+      }
+    }
+    return AppSettings(
+      themeMode: _enumByName(ThemeMode.values, j['themeMode'], d.themeMode),
+      palette: _enumByName(AppPalette.values, j['palette'], d.palette),
+      pureBlack: _bool(j['pureBlack'], d.pureBlack),
+      use24h: _bool(j['use24h'], d.use24h),
+      showSeconds: _bool(j['showSeconds'], d.showSeconds),
+      showArabic: _bool(j['showArabic'], d.showArabic),
+      dynamicSky: _bool(j['dynamicSky'], d.dynamicSky),
+      haptics: _bool(j['haptics'], d.haptics),
+      location: LocationInfo.fromJson(j['location']),
+      autoLocation: _bool(j['autoLocation'], d.autoLocation),
+      source: _enumByName(DataSource.values, j['source'], d.source),
+      methodId: _int(j['methodId'], d.methodId),
+      autoMethod: _bool(j['autoMethod'], d.autoMethod),
+      madhab: _enumByName(Madhab.values, j['madhab'], d.madhab),
+      highLatRule: _enumByName(HighLatitudeRule.values, j['highLatRule'], d.highLatRule),
+      midnightMode: _enumByName(MidnightMode.values, j['midnightMode'], d.midnightMode),
+      adjustments: adj,
+      forbiddenSunrise: _int(j['forbiddenSunrise'], d.forbiddenSunrise),
+      forbiddenZawal: _int(j['forbiddenZawal'], d.forbiddenZawal),
+      forbiddenSunset: _int(j['forbiddenSunset'], d.forbiddenSunset),
+      showNaflMakruh: _bool(j['showNaflMakruh'], d.showNaflMakruh),
+      imsakMinutes: _int(j['imsakMinutes'], d.imsakMinutes),
+      hijriAdjust: _int(j['hijriAdjust'], d.hijriAdjust),
+      hijriAfterMaghrib: _bool(j['hijriAfterMaghrib'], d.hijriAfterMaghrib),
+      alerts: alerts,
+      snoozeMinutes: _int(j['snoozeMinutes'], d.snoozeMinutes),
+      alarmDuration: _int(j['alarmDuration'], d.alarmDuration),
+      suhoorOnlyRamadan: _bool(j['suhoorOnlyRamadan'], d.suhoorOnlyRamadan),
+      persistentNotification: _bool(j['persistentNotification'], d.persistentNotification),
+      alarmClockMode: _bool(j['alarmClockMode'], d.alarmClockMode),
+      trackExtras: _bool(j['trackExtras'], d.trackExtras),
+      askAfterPrayer: _bool(j['askAfterPrayer'], d.askAfterPrayer),
+      launchAtStartup: _bool(j['launchAtStartup'], d.launchAtStartup),
+      startMinimized: _bool(j['startMinimized'], d.startMinimized),
+      closeToTray: _bool(j['closeToTray'], d.closeToTray),
+      popupOnTop: _bool(j['popupOnTop'], d.popupOnTop),
+      onboarded: _bool(j['onboarded'], d.onboarded),
+      activeMosqueId: j['activeMosqueId'] is String ? j['activeMosqueId'] as String : null,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mosques
+// ---------------------------------------------------------------------------
+
+enum IqamahMode { offset, fixed }
+
+class IqamahRule {
+  final IqamahMode mode;
+  final int offsetMinutes;
+  final int fixedMinutes; // minutes after local midnight
+  const IqamahRule({this.mode = IqamahMode.offset, this.offsetMinutes = 15, this.fixedMinutes = 0});
+
+  IqamahRule copyWith({IqamahMode? mode, int? offsetMinutes, int? fixedMinutes}) => IqamahRule(
+        mode: mode ?? this.mode,
+        offsetMinutes: offsetMinutes ?? this.offsetMinutes,
+        fixedMinutes: fixedMinutes ?? this.fixedMinutes,
+      );
+
+  Map<String, dynamic> toJson() => {'mode': mode.name, 'off': offsetMinutes, 'fix': fixedMinutes};
+  static IqamahRule fromJson(Object? j, IqamahRule fb) => j is Map
+      ? IqamahRule(
+          mode: _enumByName(IqamahMode.values, j['mode'], fb.mode),
+          offsetMinutes: _int(j['off'], fb.offsetMinutes),
+          fixedMinutes: _int(j['fix'], fb.fixedMinutes),
+        )
+      : fb;
+
+  static const defaults = {
+    Prayer.fajr: IqamahRule(offsetMinutes: 20),
+    Prayer.dhuhr: IqamahRule(offsetMinutes: 15),
+    Prayer.asr: IqamahRule(offsetMinutes: 15),
+    Prayer.maghrib: IqamahRule(offsetMinutes: 5),
+    Prayer.isha: IqamahRule(offsetMinutes: 15),
+  };
+}
+
+class Mosque {
+  final String id;
+  final String name;
+  final String address;
+  final double? latitude;
+  final double? longitude;
+  final Map<Prayer, IqamahRule> iqamah;
+  final List<int> jumuah; // minutes after midnight
+  final String notes;
+  final int colorIndex;
+
+  const Mosque({
+    required this.id,
+    required this.name,
+    this.address = '',
+    this.latitude,
+    this.longitude,
+    this.iqamah = IqamahRule.defaults,
+    this.jumuah = const [],
+    this.notes = '',
+    this.colorIndex = 0,
+  });
+
+  bool get hasLocation => latitude != null && longitude != null;
+  IqamahRule rule(Prayer p) => iqamah[p] ?? IqamahRule.defaults[p] ?? const IqamahRule();
+
+  Mosque copyWith({
+    String? name,
+    String? address,
+    double? latitude,
+    double? longitude,
+    bool clearLocation = false,
+    Map<Prayer, IqamahRule>? iqamah,
+    List<int>? jumuah,
+    String? notes,
+    int? colorIndex,
+  }) =>
+      Mosque(
+        id: id,
+        name: name ?? this.name,
+        address: address ?? this.address,
+        latitude: clearLocation ? null : (latitude ?? this.latitude),
+        longitude: clearLocation ? null : (longitude ?? this.longitude),
+        iqamah: iqamah ?? this.iqamah,
+        jumuah: jumuah ?? this.jumuah,
+        notes: notes ?? this.notes,
+        colorIndex: colorIndex ?? this.colorIndex,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'address': address,
+        'lat': latitude,
+        'lng': longitude,
+        'iqamah': {for (final e in iqamah.entries) e.key.name: e.value.toJson()},
+        'jumuah': jumuah,
+        'notes': notes,
+        'color': colorIndex,
+      };
+
+  static Mosque fromJson(Map j) {
+    final iq = <Prayer, IqamahRule>{};
+    final ij = j['iqamah'];
+    for (final p in Prayer.fard) {
+      iq[p] = IqamahRule.fromJson(ij is Map ? ij[p.name] : null, IqamahRule.defaults[p]!);
+    }
+    return Mosque(
+      id: _str(j['id'], DateTime.now().microsecondsSinceEpoch.toString()),
+      name: _str(j['name'], 'Mosque'),
+      address: _str(j['address'], ''),
+      latitude: j['lat'] is num ? (j['lat'] as num).toDouble() : null,
+      longitude: j['lng'] is num ? (j['lng'] as num).toDouble() : null,
+      iqamah: iq,
+      jumuah: (j['jumuah'] is List) ? (j['jumuah'] as List).whereType<num>().map((e) => e.toInt()).toList() : const [],
+      notes: _str(j['notes'], ''),
+      colorIndex: _int(j['color'], 0),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tracker
+// ---------------------------------------------------------------------------
+
+enum PrayerStatus {
+  none('Not marked', Icons.radio_button_unchecked, Color(0xFF94A3B8)),
+  jamaah("In jama'ah", Icons.groups_rounded, Color(0xFF0EA5E9)),
+  onTime('On time', Icons.check_circle_rounded, Color(0xFF22C55E)),
+  late('Late', Icons.schedule_rounded, Color(0xFFF59E0B)),
+  qada('Made up (qada)', Icons.replay_circle_filled_rounded, Color(0xFF8B5CF6)),
+  missed('Missed', Icons.cancel_rounded, Color(0xFFEF4444));
+
+  const PrayerStatus(this.label, this.icon, this.color);
+  final String label;
+  final IconData icon;
+  final Color color;
+
+  bool get prayed => this == jamaah || this == onTime || this == late || this == qada;
+}
+
+enum ExtraDeed {
+  witr('Witr'),
+  tahajjud('Tahajjud'),
+  duha('Duha'),
+  sunnah('Sunnah rawatib'),
+  quran('Quran'),
+  fast('Fasting');
+
+  const ExtraDeed(this.label);
+  final String label;
+}
+
+class DayRecord {
+  final Map<Prayer, PrayerStatus> prayers;
+  final Set<ExtraDeed> extras;
+  const DayRecord({this.prayers = const {}, this.extras = const {}});
+
+  PrayerStatus status(Prayer p) => prayers[p] ?? PrayerStatus.none;
+  int get prayedCount => Prayer.fard.where((p) => status(p).prayed).length;
+  bool get isEmpty => prayers.values.every((s) => s == PrayerStatus.none) && extras.isEmpty;
+
+  DayRecord withStatus(Prayer p, PrayerStatus s) => DayRecord(prayers: {...prayers, p: s}, extras: extras);
+  DayRecord toggleExtra(ExtraDeed e) =>
+      DayRecord(prayers: prayers, extras: extras.contains(e) ? ({...extras}..remove(e)) : {...extras, e});
+
+  Map<String, dynamic> toJson() => {
+        'p': {for (final e in prayers.entries) if (e.value != PrayerStatus.none) e.key.name: e.value.name},
+        'x': extras.map((e) => e.name).toList(),
+      };
+
+  static DayRecord fromJson(Object? j) {
+    if (j is! Map) return const DayRecord();
+    final p = <Prayer, PrayerStatus>{};
+    final pj = j['p'];
+    if (pj is Map) {
+      for (final pr in Prayer.fard) {
+        final s = pj[pr.name];
+        if (s != null) p[pr] = _enumByName(PrayerStatus.values, s, PrayerStatus.none);
+      }
+    }
+    final x = <ExtraDeed>{};
+    if (j['x'] is List) {
+      for (final n in j['x'] as List) {
+        for (final e in ExtraDeed.values) {
+          if (e.name == n) x.add(e);
+        }
+      }
+    }
+    return DayRecord(prayers: p, extras: x);
+  }
+}

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8FE3FF"/>
+      <stop offset="0.45" stop-color="#1FA2F0"/>
+      <stop offset="1" stop-color="#1A47C9"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.28" cy="0.18" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DDF3FF"/>
+    </linearGradient>
+    <mask id="crescent">
+      <circle cx="512" cy="512" r="300" fill="#fff"/>
+      <circle cx="600" cy="440" r="255" fill="#000"/>
+    </mask>
+  </defs><g transform="translate(512 512) scale(0.64) translate(-512 -512)"><g id="mark" fill="url(#ink)" transform="translate(-11 -1)">
+    <rect width="1024" height="1024" mask="url(#crescent)"/>
+    <!-- sparkle star -->
+    <path d="M800 170 C806 214 818 226 862 232 C818 238 806 250 800 294 C794 250 782 238 738 232 C782 226 794 214 800 170 Z"/>
+    <!-- mosque -->
+    <path d="M512 568 C508 505 556 476 588 446 Q600 434 600 418 Q600 434 612 446 C644 476 692 505 688 568 Z"/>
+    <rect x="596" y="382" width="8" height="40" rx="4"/>
+    <circle cx="600" cy="376" r="10"/>
+    <path d="M520 566 H680 V646 H520 Z"/>
+    <!-- minarets -->
+    <path d="M470 646 V500 H496 V646 Z"/>
+    <path d="M462 506 H504 V518 H462 Z"/>
+    <path d="M468 500 L483 448 L498 500 Z"/>
+    <path d="M704 646 V500 H730 V646 Z"/>
+    <path d="M696 506 H738 V518 H696 Z"/>
+    <path d="M702 500 L717 448 L732 500 Z"/>
+  </g><path transform="translate(-11 -1)" d="M584 646 V612 C584 598 592 590 600 590 C608 590 616 598 616 612 V646 Z" fill="#1E74DB"/></g></svg>

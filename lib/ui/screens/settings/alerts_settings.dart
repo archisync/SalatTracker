@@ -1,0 +1,302 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../../../core/prayer_models.dart';
+import '../../../data/models.dart';
+import '../../../services/platform_bridge.dart';
+import '../../widgets/common.dart';
+
+class AlertsSettingsPage extends StatelessWidget {
+  const AlertsSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppScope.of(context);
+    final s = c.settings;
+    final cs = Theme.of(context).colorScheme;
+    final upcoming = c.upcomingEvents.take(6).toList();
+
+    String summary(AlertKey k) {
+      final a = s.alert(k);
+      if (!a.enabled) return 'Off';
+      final parts = [a.style.label, a.sound == AlertSound.custom ? 'Custom sound' : a.sound.label];
+      if (a.preMinutes > 0) parts.add('${a.preMinutes} min before');
+      if (a.atIqamah) parts.add('at iqamah');
+      return parts.join(' · ');
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Alarms & notifications')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
+        children: [
+          SettingsGroup(title: 'Prayers', children: [
+            for (final k in [AlertKey.fajr, AlertKey.sunrise, AlertKey.dhuhr, AlertKey.asr, AlertKey.maghrib, AlertKey.isha])
+              SettingTile(
+                icon: k.icon,
+                title: k.label,
+                subtitle: summary(k),
+                iconColor: s.alert(k).enabled ? null : cs.outline,
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AlertDetailPage(alertKey: k))),
+              ),
+          ]),
+          SettingsGroup(title: 'Extra reminders', children: [
+            for (final k in [AlertKey.tahajjud, AlertKey.duha, AlertKey.suhoor, AlertKey.forbidden, AlertKey.friday])
+              SettingTile(
+                icon: k.icon,
+                title: k.label,
+                subtitle: summary(k),
+                iconColor: s.alert(k).enabled ? null : cs.outline,
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AlertDetailPage(alertKey: k))),
+              ),
+          ]),
+          SettingsGroup(title: 'Alarm behaviour', children: [
+            SettingTile(
+              icon: Icons.snooze_rounded,
+              title: 'Snooze length',
+              trailing: Stepper2(value: s.snoozeMinutes, min: 1, max: 30, signed: false,
+                  onChanged: (v) => c.updateSettings((x) => x.copyWith(snoozeMinutes: v))),
+            ),
+            SettingTile(
+              icon: Icons.timer_off_outlined,
+              title: 'Stop ringing after',
+              trailing: Stepper2(value: s.alarmDuration, min: 1, max: 30, signed: false,
+                  onChanged: (v) => c.updateSettings((x) => x.copyWith(alarmDuration: v))),
+            ),
+            SwitchTile(
+              icon: Icons.nights_stay_outlined,
+              title: 'Suhoor reminder only in Ramadan',
+              value: s.suhoorOnlyRamadan,
+              onChanged: (v) => c.updateSettings((x) => x.copyWith(suhoorOnlyRamadan: v)),
+            ),
+            if (Platform.isAndroid) ...[
+              SwitchTile(
+                icon: Icons.push_pin_outlined,
+                title: 'Persistent next-prayer notification',
+                subtitle: 'Live countdown in your notification shade',
+                value: s.persistentNotification,
+                onChanged: (v) => c.updateSettings((x) => x.copyWith(persistentNotification: v)),
+              ),
+              SwitchTile(
+                icon: Icons.alarm_on_rounded,
+                title: 'Alarm-clock mode',
+                subtitle: 'Most reliable timing, even in deep sleep (shows the alarm icon in the status bar)',
+                value: s.alarmClockMode,
+                onChanged: (v) => c.updateSettings((x) => x.copyWith(alarmClockMode: v)),
+              ),
+            ],
+          ]),
+          if (upcoming.isNotEmpty) ...[
+            const SectionHeader('Coming up'),
+            AppCard(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(children: [
+                for (final e in upcoming)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(e.style == AlertStyle.alarm ? Icons.alarm_rounded : Icons.notifications_none_rounded, color: cs.primary),
+                    title: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: Text(
+                      '${TimeFmt.dateShort(c.tzh.local(e.at))}\n${TimeFmt.hm(c.tzh.local(e.at), h24: s.use24h)}',
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+              ]),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class AlertDetailPage extends StatefulWidget {
+  const AlertDetailPage({super.key, required this.alertKey});
+  final AlertKey alertKey;
+  @override
+  State<AlertDetailPage> createState() => _AlertDetailPageState();
+}
+
+class _AlertDetailPageState extends State<AlertDetailPage> {
+  late final TextEditingController _msg;
+
+  @override
+  void initState() {
+    super.initState();
+    _msg = TextEditingController(text: AppScope.read(context).settings.alert(widget.alertKey).message);
+  }
+
+  @override
+  void dispose() {
+    _msg.dispose();
+    super.dispose();
+  }
+
+  Future<void> _set(AlertConfig a) => AppScope.read(context).updateSettings((s) => s.withAlert(widget.alertKey, a));
+
+  Future<void> _pickCustom(AlertConfig a) async {
+    if (Platform.isWindows) {
+      final p = await WindowsBridge.pickAudioFile();
+      if (p != null) await _set(a.copyWith(sound: AlertSound.custom, customSound: p));
+      return;
+    }
+    final choice = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.library_music_outlined),
+            title: const Text('System ringtones & alarm tones'),
+            onTap: () => Navigator.pop(ctx, false),
+          ),
+          ListTile(
+            leading: const Icon(Icons.audio_file_outlined),
+            title: const Text('Audio file (e.g. your favourite adhan MP3)'),
+            onTap: () => Navigator.pop(ctx, true),
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (choice == null) return;
+    final r = await AndroidBridge.pickSound(file: choice);
+    if (r != null) {
+      await _set(a.copyWith(sound: AlertSound.custom, customSound: r.$1));
+      if (mounted) toast(context, 'Sound set: ${r.$2}');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final k = widget.alertKey;
+    final a = c.settings.alert(k);
+    final hasMosque = c.activeMosque != null;
+    final preLabel = switch (k) {
+      AlertKey.sunrise => 'Warn before sunrise',
+      AlertKey.suhoor => 'Remind before Imsak',
+      AlertKey.friday => "Remind before Jumu'ah",
+      AlertKey.duha => 'Delay after Ishraq',
+      _ => 'Reminder before',
+    };
+    final supportsPre = k != AlertKey.tahajjud && k != AlertKey.forbidden;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(k.label)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
+        children: [
+          const SectionHeader('Alert style'),
+          SegmentedButton<AlertStyle>(
+            segments: [for (final st in AlertStyle.values) ButtonSegment(value: st, icon: Icon(st.icon), label: Text(st.label))],
+            selected: {a.style},
+            onSelectionChanged: (v) => _set(a.copyWith(style: v.first)),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            switch (a.style) {
+              AlertStyle.off => 'No alert for this time.',
+              AlertStyle.notification => 'A notification with sound. ${Platform.isWindows ? 'Shown as a Windows notification.' : ''}',
+              AlertStyle.alarm => Platform.isWindows
+                  ? 'Rings until stopped and brings Salat Tracker to the front of the screen with your message.'
+                  : 'Rings like an alarm clock, shows a full-screen alarm even on the lock screen.',
+            },
+            style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
+          ),
+          if (a.enabled) ...[
+            SettingsGroup(title: 'Sound', children: [
+              SettingTile(
+                icon: Icons.music_note_rounded,
+                title: a.sound == AlertSound.custom ? 'Custom sound' : a.sound.label,
+                subtitle: a.sound == AlertSound.custom ? Uri.decodeFull(a.customSound.split(RegExp(r'[\\/]')).last) : null,
+                onTap: () async {
+                  final snd = await pickOption<AlertSound>(
+                    context,
+                    title: 'Sound',
+                    options: AlertSound.values,
+                    selected: a.sound,
+                    label: (x) => x.label,
+                  );
+                  if (snd == null) return;
+                  if (snd == AlertSound.custom) {
+                    await _pickCustom(a);
+                  } else {
+                    await _set(a.copyWith(sound: snd));
+                  }
+                },
+              ),
+              if (Platform.isAndroid)
+                SwitchTile(
+                  icon: Icons.vibration_rounded,
+                  title: 'Vibrate',
+                  value: a.vibrate,
+                  onChanged: (v) => _set(a.copyWith(vibrate: v)),
+                ),
+              SettingTile(
+                icon: Icons.play_circle_outline_rounded,
+                title: 'Test this alert',
+                subtitle: 'Plays now with the current settings',
+                onTap: () => c.testAlarm(k),
+              ),
+            ]),
+            SettingsGroup(title: 'Timing', children: [
+              if (supportsPre)
+                SettingTile(
+                  icon: Icons.timer_outlined,
+                  title: preLabel,
+                  subtitle: a.preMinutes == 0 ? 'Off' : null,
+                  trailing: Stepper2(
+                    value: a.preMinutes,
+                    min: 0,
+                    max: k == AlertKey.friday ? 240 : 90,
+                    step: 5,
+                    signed: false,
+                    onChanged: (v) => _set(a.copyWith(preMinutes: v)),
+                  ),
+                ),
+              if (k.isPrayer) ...[
+                SwitchTile(
+                  icon: Icons.groups_rounded,
+                  title: 'Ring at iqamah instead of adhan',
+                  subtitle: hasMosque ? 'Uses ${c.activeMosque!.name}' : 'Add a mosque first',
+                  value: a.atIqamah && hasMosque,
+                  onChanged: hasMosque ? (v) => _set(a.copyWith(atIqamah: v)) : (_) {},
+                ),
+                if (hasMosque && !a.atIqamah)
+                  SettingTile(
+                    icon: Icons.directions_walk_rounded,
+                    title: 'Remind before iqamah',
+                    subtitle: a.iqamahReminder == 0 ? 'Off — time to walk to the mosque' : null,
+                    trailing: Stepper2(
+                      value: a.iqamahReminder,
+                      min: 0,
+                      max: 60,
+                      step: 5,
+                      signed: false,
+                      onChanged: (v) => _set(a.copyWith(iqamahReminder: v)),
+                    ),
+                  ),
+              ],
+            ]),
+            const SectionHeader('Custom message'),
+            TextField(
+              controller: _msg,
+              maxLines: 3,
+              maxLength: 200,
+              decoration: const InputDecoration(hintText: 'Shown in the notification / alarm screen (leave empty for default)'),
+              onChanged: (v) => _set(a.copyWith(message: v)),
+            ),
+          ],
+          if (k.prayer != null && c.today != null) ...[
+            const SizedBox(height: 8),
+            Text('Today: ${TimeFmt.hm(c.tzh.local(c.today![k.prayer!]), h24: c.settings.use24h)}',
+                style: TextStyle(color: cs.onSurfaceVariant)),
+          ],
+        ],
+      ),
+    );
+  }
+}

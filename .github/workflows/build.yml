@@ -1,0 +1,181 @@
+name: Build & Release
+
+# Every pushed commit / pull-request update gets a new, higher version number
+# (MAJOR.MINOR from pubspec.yaml + the workflow run number) for BOTH Android
+# and Windows. Pushes to main/master also publish a GitHub Release.
+on:
+  push:
+    branches: [main, master]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FLUTTER_VERSION: '3.47.8'
+
+jobs:
+  version:
+    name: Compute version
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.v.outputs.name }}
+      code: ${{ steps.v.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          base=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9]+)\.([0-9]+).*/\1.\2/')
+          code=$(( ${{ github.run_number }} + 100 ))
+          name="$base.$code"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "### Version $name (build $code)" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    name: Analyze & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart analyze lib test
+      - run: flutter test
+
+  android:
+    name: Android APK (universal, release)
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          else
+            echo "::warning title=Signing::ANDROID_KEYSTORE_BASE64 secret not set. Using a temporary key — updates will require uninstalling first. Run scripts/setup-signing.sh once to fix."
+            KEYSTORE_PASSWORD=temporary-password
+            KEY_ALIAS=salattracker
+            KEY_PASSWORD=temporary-password
+            keytool -genkeypair -v -keystore android/upload-keystore.jks -storetype JKS -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+              -dname "CN=Salat Tracker, O=Salat Tracker, C=US"
+          fi
+          {
+            echo "storeFile=upload-keystore.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } > android/key.properties
+
+      - run: flutter pub get
+      - name: Build universal release APK
+        run: |
+          flutter build apk --release \
+            --build-name=${{ needs.version.outputs.name }} \
+            --build-number=${{ needs.version.outputs.code }} \
+            --dart-define=APP_VERSION=${{ needs.version.outputs.name }} \
+            --dart-define=REPO_URL=${{ github.server_url }}/${{ github.repository }}
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/SalatTracker-v${{ needs.version.outputs.name }}.apk"
+          rm -f android/upload-keystore.jks android/key.properties
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalatTracker-Android-v${{ needs.version.outputs.name }}
+          path: dist/*.apk
+          if-no-files-found: error
+
+  windows:
+    name: Windows installer (x64)
+    needs: [version, test]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build release
+        run: >
+          flutter build windows --release
+          --build-name=${{ needs.version.outputs.name }}
+          --build-number=${{ needs.version.outputs.code }}
+          --dart-define=APP_VERSION=${{ needs.version.outputs.name }}
+          --dart-define=REPO_URL=${{ github.server_url }}/${{ github.repository }}
+      - name: Bundle Visual C++ runtime (works on clean Windows 10 installs)
+        shell: pwsh
+        run: |
+          $dest = "build\windows\x64\runner\Release"
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            Copy-Item "$env:WINDIR\System32\$dll" $dest -Force
+          }
+          Get-ChildItem $dest
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=${{ needs.version.outputs.name }}" "/DSourceDir=$PWD\build\windows\x64\runner\Release" "windows\installer\SalatTracker.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalatTracker-Windows-v${{ needs.version.outputs.name }}
+          path: dist/*.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [version, android, windows]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: ls -la dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.name }}
+          name: Salat Tracker v${{ needs.version.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            ## Downloads
+            - **Android:** `SalatTracker-v${{ needs.version.outputs.name }}.apk` — universal release APK (all devices, Android 7.0+)
+            - **Windows:** `SalatTracker-Setup-v${{ needs.version.outputs.name }}.exe` — installer for Windows 10 (1809+) and Windows 11, 64-bit
+          files: dist/*
