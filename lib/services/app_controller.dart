@@ -83,6 +83,7 @@ class AppController extends ChangeNotifier {
   static const _kTracker = 'tracker_v1';
   static const _kQada = 'qada_v1';
   static const _kTasbih = 'tasbih_v1';
+  static const _kSawm = 'sawm_v1';
   static const _kLastSync = 'last_sync_v1';
   static const backupVersion = 1;
 
@@ -91,6 +92,12 @@ class AppController extends ChangeNotifier {
   Map<String, DayRecord> tracker = {};
   Map<Prayer, int> qada = {};
   TasbihState tasbih = const TasbihState();
+
+  /// The fasting log, keyed by `yyyy-MM-dd`.
+  Map<String, FastStatus> sawm = {};
+
+  /// Fasts still owed from before the log was kept (added to the count).
+  int sawmOwedExtra = 0;
   String deviceTimezone = 'UTC';
 
   late TimeZoneHelper tzh;
@@ -198,6 +205,7 @@ class AppController extends ChangeNotifier {
     final now = DateTime.now();
     settings = settings.withoutMosqueChoices(fromDayKey: TimeFmt.key(DateTime(now.year, now.month, now.day - 2)));
     tasbih = TasbihState.fromJson(_tryDecode(_prefs.getString(_kTasbih)));
+    _readSawm(_tryDecode(_prefs.getString(_kSawm)));
     final ls = _prefs.getInt(_kLastSync);
     if (ls != null) lastSync = DateTime.fromMillisecondsSinceEpoch(ls);
   }
@@ -701,6 +709,74 @@ class AppController extends ChangeNotifier {
   }
 
   // -------------------------------------------------------------------------
+  // Sawm (fasting) log
+  // -------------------------------------------------------------------------
+
+  Map<String, dynamic> _sawmJson() => {
+        'days': {for (final e in sawm.entries) if (e.value != FastStatus.none) e.key: e.value.name},
+        'extra': sawmOwedExtra,
+      };
+
+  void _readSawm(Object? j) {
+    sawm = {};
+    sawmOwedExtra = 0;
+    if (j is! Map) return;
+    final days = j['days'];
+    if (days is Map) {
+      for (final e in days.entries) {
+        if (!_isDayKey(e.key)) continue;
+        for (final s in FastStatus.values) {
+          if (s.name == e.value && s != FastStatus.none) sawm[e.key as String] = s;
+        }
+      }
+    }
+    final extra = j['extra'];
+    if (extra is num) sawmOwedExtra = extra.toInt().clamp(0, 10000);
+  }
+
+  Future<void> _saveSawm() => _prefs.setString(_kSawm, jsonEncode(_sawmJson()));
+
+  FastStatus fast(DateTime date) => sawm[TimeFmt.key(date)] ?? FastStatus.none;
+
+  bool isRamadan(DateTime date) => HijriDate.fromGregorian(date, adjustDays: settings.hijriAdjust).isRamadan;
+
+  Future<void> setFast(DateTime date, FastStatus status) async {
+    final k = TimeFmt.key(date);
+    if (status == FastStatus.none) {
+      sawm.remove(k);
+    } else {
+      sawm[k] = status;
+    }
+    await _saveSawm();
+    notifyListeners();
+    // Planned fast days decide where the Sehri / Iftar reminders ring.
+    _scheduleAlarms();
+  }
+
+  Future<void> setSawmOwedExtra(int value) async {
+    sawmOwedExtra = value.clamp(0, 10000);
+    await _saveSawm();
+    notifyListeners();
+  }
+
+  /// Ramadan fasts still to be made up: the ones logged as missed or excused,
+  /// plus the older ones entered by hand, minus the make-up fasts kept.
+  int get fastsOwed {
+    var owed = sawmOwedExtra;
+    for (final e in sawm.entries) {
+      if (e.value.owed) owed++;
+      if (e.value == FastStatus.qada) owed--;
+    }
+    return owed < 0 ? 0 : owed;
+  }
+
+  /// Dates the user fasts or plans to fast (for the reminders).
+  Set<String> get _fastDays => {
+        for (final e in sawm.entries)
+          if (e.value.fasting) e.key,
+      };
+
+  // -------------------------------------------------------------------------
   // Alarms
   // -------------------------------------------------------------------------
 
@@ -725,7 +801,7 @@ class AppController extends ChangeNotifier {
     }
     final start = tzh.today();
     final days = daysFrom(DateTime(start.year, start.month, start.day - 1), Platform.isAndroid ? 31 : 3);
-    _events = AlarmPlanner.plan(days: days, s: settings, mosques: mosques, tzh: tzh, place: loc.name);
+    _events = AlarmPlanner.plan(days: days, s: settings, mosques: mosques, tzh: tzh, place: loc.name, fastDays: _fastDays);
     if (Platform.isAndroid) {
       await AndroidBridge.schedule({
         'events': _events.take(600).map((e) => e.toJson()).toList(),
@@ -892,6 +968,7 @@ class AppController extends ChangeNotifier {
         'tracker': {for (final e in tracker.entries) if (!e.value.isEmpty) e.key: e.value.toJson()},
         'qada': {for (final e in qada.entries) e.key.name: e.value},
         'tasbih': tasbih.toJson(),
+        'sawm': _sawmJson(),
       });
 
   String get backupFileName {
@@ -925,6 +1002,8 @@ class AppController extends ChangeNotifier {
     tracker = newTracker;
     qada = newQada;
     tasbih = TasbihState.fromJson(j['tasbih']);
+    _readSawm(j['sawm']);
+    await _saveSawm();
     await _saveMosques();
     await _saveTracker();
     await _saveQada();
@@ -958,6 +1037,8 @@ class AppController extends ChangeNotifier {
     tracker = {};
     qada = {};
     tasbih = const TasbihState();
+    sawm = {};
+    sawmOwedExtra = 0;
     syncError = null;
     lastSync = null;
     _snoozed.clear();

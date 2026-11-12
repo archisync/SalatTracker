@@ -9,6 +9,7 @@ import 'screens/calendar_screen.dart';
 import 'screens/more_screen.dart';
 import 'screens/mosques_screen.dart';
 import 'screens/qibla_screen.dart';
+import 'screens/sawm_screen.dart';
 import 'screens/settings/settings_screen.dart';
 import 'screens/tasbih_screen.dart';
 import 'screens/today_screen.dart';
@@ -34,21 +35,24 @@ class _AppShellState extends State<AppShell> {
   int _index = 0;
   bool? _wasWide;
 
-  // The Qibla compass needs a magnetometer, which laptops and desktops do not
-  // have, so it is offered on Android only.
-  static final _phone = [
-    const _Dest(Icons.wb_sunny_outlined, Icons.wb_sunny_rounded, 'Today', TodayScreen()),
-    const _Dest(Icons.mosque_outlined, Icons.mosque_rounded, 'Mosques', MosquesScreen()),
-    const _Dest(Icons.insights_outlined, Icons.insights_rounded, 'Tracker', TrackerScreen()),
-    if (AndroidBridge.compassAvailable) const _Dest(Icons.explore_outlined, Icons.explore_rounded, 'Qibla', QiblaScreen()),
-    const _Dest(Icons.grid_view_outlined, Icons.grid_view_rounded, 'More', MoreScreen()),
+  // A bottom bar holds five tabs at most, so on phones the Qibla compass
+  // (Android only) is opened from More.
+  static const _phone = [
+    _Dest(Icons.wb_sunny_outlined, Icons.wb_sunny_rounded, 'Today', TodayScreen()),
+    _Dest(Icons.mosque_outlined, Icons.mosque_rounded, 'Mosques', MosquesScreen()),
+    _Dest(Icons.insights_outlined, Icons.insights_rounded, 'Tracker', TrackerScreen()),
+    _Dest(Icons.no_meals_outlined, Icons.no_meals_rounded, 'Sawm', SawmScreen()),
+    _Dest(Icons.grid_view_outlined, Icons.grid_view_rounded, 'More', MoreScreen()),
   ];
 
+  // The Qibla compass needs a magnetometer, which laptops and desktops do not
+  // have, so it is offered on Android only.
   static final _wide = [
     const _Dest(Icons.wb_sunny_outlined, Icons.wb_sunny_rounded, 'Today', TodayScreen()),
     const _Dest(Icons.calendar_month_outlined, Icons.calendar_month_rounded, 'Timetable', CalendarScreen()),
     const _Dest(Icons.mosque_outlined, Icons.mosque_rounded, 'Mosques', MosquesScreen()),
     const _Dest(Icons.insights_outlined, Icons.insights_rounded, 'Tracker', TrackerScreen()),
+    const _Dest(Icons.no_meals_outlined, Icons.no_meals_rounded, 'Sawm', SawmScreen()),
     if (AndroidBridge.compassAvailable) const _Dest(Icons.explore_outlined, Icons.explore_rounded, 'Qibla', QiblaScreen()),
     const _Dest(Icons.radio_button_unchecked, Icons.radio_button_checked_rounded, 'Tasbih', TasbihScreen()),
     const _Dest(Icons.settings_outlined, Icons.settings_rounded, 'Settings', SettingsScreen()),

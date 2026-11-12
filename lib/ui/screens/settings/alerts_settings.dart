@@ -55,7 +55,15 @@ class AlertsSettingsPage extends StatelessWidget {
               ),
           ]),
           SettingsGroup(title: 'Extra reminders', children: [
-            for (final k in [AlertKey.sunrise, AlertKey.suhoor, AlertKey.tahajjud, AlertKey.duha, AlertKey.forbidden, AlertKey.friday])
+            for (final k in [
+              AlertKey.sunrise,
+              AlertKey.suhoor,
+              AlertKey.iftar,
+              AlertKey.tahajjud,
+              AlertKey.duha,
+              AlertKey.forbidden,
+              AlertKey.friday,
+            ])
               SettingTile(
                 icon: k.icon,
                 title: k.label,
@@ -88,7 +96,8 @@ class AlertsSettingsPage extends StatelessWidget {
             ),
             SwitchTile(
               icon: Icons.nights_stay_outlined,
-              title: 'Sehri reminder only in Ramadan',
+              title: 'Sehri & Iftar reminders only on fasting days',
+              subtitle: 'Ramadan and the days marked as fasting in the Sawm tab',
               value: s.suhoorOnlyRamadan,
               onChanged: (v) => c.updateSettings((x) => x.copyWith(suhoorOnlyRamadan: v)),
             ),
@@ -312,6 +321,7 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
     final preLabel = switch (k) {
       AlertKey.sunrise => 'Warn before sunrise',
       AlertKey.suhoor => 'Remind before Sehri ends',
+      AlertKey.iftar => 'Remind before Iftar (preparation)',
       AlertKey.friday => "Remind before Jumu'ah",
       AlertKey.duha => 'Delay after Ishraq',
       _ => 'Reminder before',

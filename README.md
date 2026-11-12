@@ -26,6 +26,7 @@
 - **Sunrise, sunset, zawal** and the **prohibited windows** (default 15 min each, configurable) on a live sun-path chart, plus the nafl-disliked periods after Fajr and Asr.
 - **Sehri & Iftar** card with a live countdown (Iftar = Maghrib, Sehri ends the configurable Imsak margin before Fajr — both from the same source as the prayer times).
 - The header card **turns red while prayer is prohibited**.
+- **Monthly timetable** with selectable columns (settings icon): Sehri, Fajr, Sunrise, Dhuhr, Asr, Sunset, Iftar, Maghrib, Isha — sunrise/sunset in yellow, Sehri/Iftar in blue.
 - Extra times: Imsak, Ishraq/Duha, best Duha time, Islamic midnight, first and last third of the night (Tahajjud).
 - Hijri date with ±3-day adjustment and an optional "day starts at Maghrib" mode; Islamic occasions and white days highlighted.
 
@@ -42,6 +43,11 @@
 ### Mosques
 - Unlimited mosques (Mosque 1, Mosque 2, Mosque 3, …), each with iqamah per prayer as **minutes after adhan** or a **fixed time**, multiple Jumu'ah times, location, distance and notes.
 - A **default mosque** drives the iqamah times shown on the Today screen and in alarms. Any prayer can have its **own usual mosque**, and any single **date** can be planned differently (another mosque, a one-off jama'ah time, or no mosque) without changing the usual plan.
+
+### Sawm (fasting)
+- A **Sawm tab** with today's Sehri and Iftar times and a month calendar to **log fasts by date**: planning to fast, fasted, make-up (qada), missed or excused. Ramadan and sunnah fast days (Mondays, Thursdays, the white days, Arafah, 'Ashura) are highlighted.
+- **Sehri reminder** (minutes before Sehri ends) and **Iftar preparation reminder** (minutes before Iftar), ringing in Ramadan and on the days you mark as fasting — or every day.
+- A running count of **fasts to make up**.
 
 ### Tracker, Qibla & Tasbih
 - Mark each prayer as in jama'ah / on time / late / made up / missed; extras (Witr, Tahajjud, Duha, Sunnah, Quran, fasting).

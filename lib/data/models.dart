@@ -123,7 +123,8 @@ enum AlertKey {
   duha('Ishraq / Duha', Icons.light_mode_rounded),
   suhoor('Sehri / Suhoor', Icons.free_breakfast_rounded),
   forbidden('Prohibited times', Icons.do_not_disturb_on_rounded),
-  friday('Friday · Surah al-Kahf', Icons.menu_book_rounded);
+  friday('Friday · Surah al-Kahf', Icons.menu_book_rounded),
+  iftar('Iftar', Icons.restaurant_rounded);
 
   const AlertKey(this.label, this.icon);
   final String label;
@@ -284,6 +285,7 @@ class AlertConfig {
         AlertKey.suhoor => const AlertConfig(style: AlertStyle.alarm, sound: AlertSound.bells, preMinutes: 30),
         AlertKey.forbidden => const AlertConfig(style: AlertStyle.off, sound: AlertSound.silent),
         AlertKey.friday => const AlertConfig(style: AlertStyle.notification, preMinutes: 120),
+        AlertKey.iftar => const AlertConfig(style: AlertStyle.notification, preMinutes: 20),
       };
 }
 
@@ -301,6 +303,30 @@ enum AppPalette {
   const AppPalette(this.label, this.seed);
   final String label;
   final Color seed;
+}
+
+/// Columns of the monthly timetable, in the order they are shown.
+enum TimetableColumn {
+  sehri('Sehri', 'Sehri ends'),
+  fajr('Fajr', 'Fajr'),
+  sunrise('Rise', 'Sunrise'),
+  dhuhr('Dhuhr', 'Dhuhr'),
+  asr('Asr', 'Asr'),
+  sunset('Set', 'Sunset'),
+  iftar('Iftar', 'Iftar'),
+  maghrib('Maghrib', 'Maghrib'),
+  isha('Isha', 'Isha');
+
+  const TimetableColumn(this.short, this.label);
+
+  /// Column heading.
+  final String short;
+  final String label;
+
+  bool get isSun => this == sunrise || this == sunset;
+  bool get isFasting => this == sehri || this == iftar;
+
+  static const defaults = <TimetableColumn>{fajr, sunrise, dhuhr, asr, maghrib, isha};
 }
 
 enum DataSource {
@@ -331,6 +357,9 @@ class AppSettings {
   final bool showSunPath;
   final bool showProhibited;
   final bool showExtraTimes;
+
+  /// Columns shown in the monthly timetable.
+  final Set<TimetableColumn> timetableColumns;
 
   // Location
   final LocationInfo? location;
@@ -398,6 +427,7 @@ class AppSettings {
     this.showSunPath = true,
     this.showProhibited = true,
     this.showExtraTimes = true,
+    this.timetableColumns = TimetableColumn.defaults,
     this.location,
     this.autoLocation = false,
     this.source = DataSource.api,
@@ -451,6 +481,7 @@ class AppSettings {
     bool? showSunPath,
     bool? showProhibited,
     bool? showExtraTimes,
+    Set<TimetableColumn>? timetableColumns,
     LocationInfo? location,
     bool? autoLocation,
     DataSource? source,
@@ -500,6 +531,7 @@ class AppSettings {
         showSunPath: showSunPath ?? this.showSunPath,
         showProhibited: showProhibited ?? this.showProhibited,
         showExtraTimes: showExtraTimes ?? this.showExtraTimes,
+        timetableColumns: timetableColumns ?? this.timetableColumns,
         location: location ?? this.location,
         autoLocation: autoLocation ?? this.autoLocation,
         source: source ?? this.source,
@@ -602,6 +634,7 @@ class AppSettings {
         'showSunPath': showSunPath,
         'showProhibited': showProhibited,
         'showExtraTimes': showExtraTimes,
+        'timetableColumns': [for (final col in TimetableColumn.values) if (timetableColumns.contains(col)) col.name],
         'location': location?.toJson(),
         'autoLocation': autoLocation,
         'source': source.name,
@@ -665,6 +698,13 @@ class AppSettings {
       return out;
     }
 
+    // An empty or unreadable column list falls back to the standard columns.
+    final tc = j['timetableColumns'];
+    final columns = <TimetableColumn>{
+      if (tc is List)
+        for (final col in TimetableColumn.values)
+          if (tc.contains(col.name)) col,
+    };
     final dayMosques = <String, Map<Prayer, MosqueChoice>>{};
     final dm = j['dayMosques'];
     if (dm is Map) {
@@ -687,6 +727,7 @@ class AppSettings {
       showSunPath: _bool(j['showSunPath'], d.showSunPath),
       showProhibited: _bool(j['showProhibited'], d.showProhibited),
       showExtraTimes: _bool(j['showExtraTimes'], d.showExtraTimes),
+      timetableColumns: columns.isEmpty ? d.timetableColumns : columns,
       location: LocationInfo.fromJson(j['location']),
       autoLocation: _bool(j['autoLocation'], d.autoLocation),
       source: _enumByName(DataSource.values, j['source'], d.source),
@@ -897,6 +938,30 @@ enum PrayerStatus {
   final Color color;
 
   bool get prayed => this == jamaah || this == onTime || this == late || this == qada;
+}
+
+/// One day in the Sawm (fasting) log.
+enum FastStatus {
+  none('Not marked', Icons.radio_button_unchecked, Color(0xFF94A3B8)),
+  planned('Planning to fast', Icons.event_available_rounded, Color(0xFF0EA5E9)),
+  fasted('Fasted', Icons.check_circle_rounded, Color(0xFF22C55E)),
+  qada('Fasted · make-up (qada)', Icons.replay_circle_filled_rounded, Color(0xFF8B5CF6)),
+  missed('Missed', Icons.cancel_rounded, Color(0xFFEF4444)),
+  excused('Excused (travel, illness…)', Icons.healing_rounded, Color(0xFFF59E0B));
+
+  const FastStatus(this.label, this.icon, this.color);
+  final String label;
+  final IconData icon;
+  final Color color;
+
+  /// A fast was kept that day.
+  bool get kept => this == fasted || this == qada;
+
+  /// A fast is kept or intended, so Sehri / Iftar reminders apply.
+  bool get fasting => kept || this == planned;
+
+  /// A Ramadan fast that still has to be made up.
+  bool get owed => this == missed || this == excused;
 }
 
 enum ExtraDeed {

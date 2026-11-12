@@ -51,7 +51,7 @@ class TodayScreen extends StatelessWidget {
                     const _PrayedPrompt(),
                     // Sehri & Iftar lead the page in Ramadan and follow the prayers otherwise.
                     if (c.settings.showFasting && day.hijri.isRamadan)
-                      Padding(padding: const EdgeInsets.only(top: 12), child: _FastingCard(day: day)),
+                      Padding(padding: const EdgeInsets.only(top: 12), child: FastingCard(day: day)),
                     SectionHeader(
                       day.isFriday ? "Today's prayers · Jumu'ah" : "Today's prayers",
                       trailing: TextButton.icon(
@@ -63,7 +63,7 @@ class TodayScreen extends StatelessWidget {
                     _PrayerList(day: day),
                     if (c.settings.showFasting && !day.hijri.isRamadan) ...[
                       const SizedBox(height: 6),
-                      _FastingCard(day: day),
+                      FastingCard(day: day),
                     ],
                     // Sunrise and sunset are not prayer times, so they live
                     // here rather than in the list above.
@@ -211,8 +211,8 @@ class _PrayedPrompt extends StatelessWidget {
 
 /// Sehri (end of suhoor) and Iftar, taken from the same source as the prayer
 /// times: Iftar is Maghrib, Sehri ends the configured margin before Fajr.
-class _FastingCard extends StatelessWidget {
-  const _FastingCard({required this.day});
+class FastingCard extends StatelessWidget {
+  const FastingCard({super.key, required this.day});
   final PrayerDay day;
   @override
   Widget build(BuildContext context) {

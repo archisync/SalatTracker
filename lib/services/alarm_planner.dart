@@ -285,6 +285,10 @@ class AlarmPlanner {
     required List<Mosque> mosques,
     required TimeZoneHelper tzh,
     required String place,
+
+    /// Dates (`yyyy-MM-dd`) the user fasts or plans to fast, for the Sehri and
+    /// Iftar reminders outside Ramadan.
+    Set<String> fastDays = const {},
     DateTime? nowUtc,
   }) {
     final now = nowUtc ?? DateTime.now().toUtc();
@@ -312,6 +316,10 @@ class AlarmPlanner {
           timeLabel: fmt(at),
         ));
       }
+
+      // Sehri / Iftar reminders apply every day, or only in Ramadan and on
+      // the days marked as fasting in the Sawm log.
+      final fastingDay = !s.suhoorOnlyRamadan || day.hijri.isRamadan || fastDays.contains(TimeFmt.key(day.date));
 
       // Five daily prayers: each has its own block of ids.
       for (var k = 0; k < Prayer.fard.length; k++) {
@@ -394,8 +402,7 @@ class AlarmPlanner {
       // Suhoor.
       {
         final c = s.alert(AlertKey.suhoor);
-        final ramadanOk = !s.suhoorOnlyRamadan || day.hijri.isRamadan;
-        if (c.enabled && ramadanOk) {
+        if (c.enabled && fastingDay) {
           if (c.preMinutes > 0) {
             add(AlertKey.suhoor, day.imsak.subtract(Duration(minutes: c.preMinutes)), 'Sehri time',
                 c.message.isNotEmpty ? c.message : '${c.preMinutes} minutes left — Sehri ends at ${fmt(day.imsak)}.', c,
@@ -436,6 +443,32 @@ class AlarmPlanner {
               heading: "Jumu'ah");
         } else {
           slot++;
+        }
+      }
+
+      // Iftar: a reminder to prepare, then the moment itself.
+      {
+        final c = s.alert(AlertKey.iftar);
+        final iftar = day[Prayer.maghrib];
+        if (c.enabled && fastingDay) {
+          if (c.preMinutes > 0) {
+            add(AlertKey.iftar, iftar.subtract(Duration(minutes: c.preMinutes)), 'Iftar in ${c.preMinutes} minutes',
+                c.message.isNotEmpty ? c.message : 'Time to prepare — Iftar is at ${fmt(iftar)}.', c,
+                heading: 'Iftar soon');
+          } else {
+            slot++;
+          }
+          // The Maghrib alert already rings at this minute when it is set to
+          // the adhan, so a second one would only be noise.
+          final maghrib = s.alert(AlertKey.maghrib);
+          if (maghrib.enabled && maghrib.atAdhan) {
+            slot++;
+          } else {
+            add(AlertKey.iftar, iftar, 'Iftar time', 'Maghrib has begun — you may break your fast.', c,
+                heading: 'Iftar', forceNotification: true);
+          }
+        } else {
+          slot += 2;
         }
       }
     }

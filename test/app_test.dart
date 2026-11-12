@@ -98,9 +98,10 @@ void main() {
         // The Qibla compass is only offered where a compass can exist.
         final qibla = [if (Platform.isAndroid) 'Qibla'];
         if (!Platform.isAndroid) expect(find.text('Qibla'), findsNothing);
+        // On phones the Qibla compass is opened from More, not from the bar.
         final labels = size.width >= 840
-            ? ['Timetable', 'Mosques', 'Tracker', ...qibla, 'Tasbih', 'Settings']
-            : ['Mosques', 'Tracker', ...qibla, 'More'];
+            ? ['Timetable', 'Mosques', 'Tracker', 'Sawm', ...qibla, 'Tasbih', 'Settings']
+            : ['Mosques', 'Tracker', 'Sawm', 'More'];
         for (final l in labels) {
           await tester.tap(find.text(l).last);
           await tester.pump(const Duration(milliseconds: 400));
@@ -359,6 +360,56 @@ void main() {
       const AlertConfig(),
     );
     expect([saved.atAdhan, saved.customMinutes, saved.allMosques, saved.skipMosques], [false, 300, true, ['n']]);
+    c.dispose();
+  });
+
+  testWidgets('sawm log counts fasts to make up and drives the Sehri and Iftar reminders', (tester) async {
+    final c = await makeController(tester);
+    // Ramadan 1448 falls in February / March 2027.
+    final ramadanDay = DateTime(2027, 2, 20);
+    expect(c.isRamadan(ramadanDay), isTrue);
+    final monday = DateTime(2026, 11, 16);
+    expect(c.isRamadan(monday), isFalse);
+
+    await tester.runAsync(() async {
+      await c.setFast(ramadanDay, FastStatus.missed);
+      await c.setFast(DateTime(2027, 2, 21), FastStatus.excused);
+      await c.setSawmOwedExtra(3);
+    });
+    expect(c.fastsOwed, 5);
+    await tester.runAsync(() => c.setFast(monday, FastStatus.qada)); // a make-up fast
+    expect(c.fastsOwed, 4);
+
+    // The log is part of the backup.
+    final json = c.exportJson();
+    await tester.runAsync(c.resetAll);
+    expect(c.sawm, isEmpty);
+    await tester.runAsync(() => c.importJson(json));
+    expect(c.fast(ramadanDay), FastStatus.missed);
+    expect(c.fast(monday), FastStatus.qada);
+    expect(c.fastsOwed, 4);
+
+    // Outside Ramadan the reminders ring only on days marked as fasting.
+    final days = c.daysFrom(monday, 2); // Monday (fasting) + Tuesday
+    List<AlarmEvent> plan({Set<String> fastDays = const {}}) => AlarmPlanner.plan(
+          days: days,
+          s: c.settings
+              .withAlert(AlertKey.suhoor, const AlertConfig(preMinutes: 30))
+              .withAlert(AlertKey.iftar, const AlertConfig(preMinutes: 20)),
+          mosques: const [],
+          tzh: c.tzh,
+          place: 'Dhaka',
+          fastDays: fastDays,
+          nowUtc: DateTime.utc(2026, 11, 15),
+        ).where((e) => e.key == AlertKey.suhoor || e.key == AlertKey.iftar).toList();
+    expect(plan(), isEmpty);
+    final events = plan(fastDays: {TimeFmt.key(monday)});
+    final mon = days.first;
+    expect(events.map((e) => e.at), [
+      mon.imsak.subtract(const Duration(minutes: 30)), // Sehri reminder
+      mon.imsak, // Sehri ends
+      mon[Prayer.maghrib].subtract(const Duration(minutes: 20)), // Iftar preparation
+    ]);
     c.dispose();
   });
 
