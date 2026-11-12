@@ -277,48 +277,88 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('remind-before-iqamah replaces the ring at iqamah', (tester) async {
-    const mosque = Mosque(id: 'm', name: 'Mosque 1'); // Asr iqamah: adhan + 15
+  testWidgets('a prayer rings at any combination of adhan, iqamah, reminders and a custom time', (tester) async {
+    const m1 = Mosque(id: 'm', name: 'Mosque 1'); // default rules: Asr +15, Maghrib +5
+    const m2 = Mosque(id: 'n', name: 'Mosque 2', iqamah: {Prayer.asr: IqamahRule(offsetMinutes: 25)});
     final c = await makeController(
       tester,
       settings: const AppSettings(onboarded: true, location: dhaka, source: DataSource.offline, activeMosqueId: 'm'),
-      mosques: [mosque],
+      mosques: [m1, m2],
     );
-    final day = c.daysFrom(DateTime(2026, 11, 16), 1).single;
+    final day = c.daysFrom(DateTime(2026, 11, 16), 1).single; // a Monday
     final adhan = day[Prayer.asr];
-    final iqamah = adhan.add(const Duration(minutes: 15));
-    List<AlarmEvent> asrEvents(AlertConfig cfg) => AlarmPlanner.plan(
+    DateTime plus(int minutes) => adhan.add(Duration(minutes: minutes));
+    List<AlarmEvent> eventsFor(AlertKey key, AlertConfig cfg, {AppSettings? base}) => AlarmPlanner.plan(
           days: [day],
-          s: c.settings.withAlert(AlertKey.asr, cfg),
+          s: (base ?? c.settings).withAlert(key, cfg),
           mosques: c.mosques,
           tzh: c.tzh,
           place: 'Dhaka',
           nowUtc: DateTime.utc(2026, 11, 15),
-        ).where((e) => e.key == AlertKey.asr).toList();
+        ).where((e) => e.key == key).toList();
+    Map<DateTime, AlertStyle> styles(List<AlarmEvent> events) => {for (final e in events) e.at: e.style};
+    const alarm = AlertStyle.alarm, note = AlertStyle.notification;
 
-    // At the adhan, with an extra notification before iqamah.
-    var events = asrEvents(const AlertConfig(style: AlertStyle.alarm, iqamahReminder: 7));
-    expect(events.map((e) => e.at), [adhan, iqamah.subtract(const Duration(minutes: 7))]);
-    expect(events.last.style, AlertStyle.notification);
+    // Out of the box: at the adhan only.
+    expect(styles(eventsFor(AlertKey.asr, const AlertConfig(style: alarm))), {adhan: alarm});
 
-    // At the iqamah.
-    events = asrEvents(const AlertConfig(style: AlertStyle.alarm, atIqamah: true));
-    expect(events.single.at, iqamah);
+    // Everything at once. The ring times use the alarm; reminders are notifications.
+    final custom = DateTime.utc(2026, 11, 16, 11); // 5:00 PM in Dhaka
+    expect(
+      styles(eventsFor(
+        AlertKey.asr,
+        const AlertConfig(style: alarm, atIqamah: true, iqamahReminder: 7, preMinutes: 12, customMinutes: 17 * 60),
+      )),
+      {plus(-12): note, adhan: alarm, plus(8): note, plus(15): alarm, custom: alarm},
+    );
 
-    // Both set: one alert, 7 minutes before iqamah, and nothing at iqamah.
-    events = asrEvents(const AlertConfig(style: AlertStyle.alarm, atIqamah: true, iqamahReminder: 7));
-    expect(events.single.at, iqamah.subtract(const Duration(minutes: 7)));
-    expect(events.single.style, AlertStyle.alarm);
+    // Only the reminder before iqamah: it is the alert, so it rings as the alarm.
+    expect(styles(eventsFor(AlertKey.asr, const AlertConfig(style: alarm, atAdhan: false, iqamahReminder: 7))), {plus(8): alarm});
+    // Only the iqamah.
+    expect(styles(eventsFor(AlertKey.asr, const AlertConfig(style: alarm, atAdhan: false, atIqamah: true))), {plus(15): alarm});
+    // Reminders can be asked to use the alarm too.
+    expect(
+      styles(eventsFor(AlertKey.asr, const AlertConfig(style: alarm, preMinutes: 12, fullReminders: true))),
+      {plus(-12): alarm, adhan: alarm},
+    );
 
-    // "Reminder before" counts back from wherever the alert rings.
-    events = asrEvents(const AlertConfig(atIqamah: true, iqamahReminder: 7, preMinutes: 3));
-    expect(events.map((e) => e.at), [iqamah.subtract(const Duration(minutes: 10)), iqamah.subtract(const Duration(minutes: 7))]);
+    // No mosque that day: an iqamah-only alert falls back to the adhan.
+    final noMosque = c.settings.withDayMosque(TimeFmt.key(day.date), Prayer.asr, const MosqueChoice.none());
+    expect(
+      styles(eventsFor(AlertKey.asr, const AlertConfig(style: alarm, atAdhan: false, atIqamah: true), base: noMosque)),
+      {adhan: alarm},
+    );
 
-    // What the Today screen shows as "Reminder at …".
+    // All mosques: Mosque 2 (adhan + 25) is added, as a notification…
+    expect(
+      styles(eventsFor(AlertKey.asr, const AlertConfig(style: alarm, atAdhan: false, atIqamah: true, allMosques: true))),
+      {plus(15): alarm, plus(25): note},
+    );
+    // …unless it is left out.
+    expect(
+      styles(eventsFor(
+        AlertKey.asr,
+        const AlertConfig(style: alarm, atAdhan: false, atIqamah: true, allMosques: true, skipMosques: ['n']),
+      )),
+      {plus(15): alarm},
+    );
+    // Two mosques with the same iqamah minute give one alert naming both.
+    final maghrib = eventsFor(AlertKey.maghrib, const AlertConfig(atAdhan: false, atIqamah: true, allMosques: true));
+    expect(maghrib.single.title, contains('Mosque 1, Mosque 2'));
+
+    // What the Today screen lists for the prayer.
     await tester.runAsync(
         () => c.updateSettings((s) => s.withAlert(AlertKey.asr, const AlertConfig(iqamahReminder: 7, preMinutes: 12))));
-    expect(c.alertTimesFor(day, Prayer.asr)!.remindersExcept(adhan),
-        [adhan.subtract(const Duration(minutes: 12)), iqamah.subtract(const Duration(minutes: 7))]);
+    expect([for (final a in c.alertsFor(day, Prayer.asr)) a.at], [plus(-12), adhan, plus(8)]);
+
+    // Settings saved before the options were independent ("at iqamah instead of adhan").
+    expect(AlertConfig.fromJson({'iqamah': true}, const AlertConfig()).atAdhan, isFalse);
+    expect(AlertConfig.fromJson({'iqamah': false}, const AlertConfig()).atAdhan, isTrue);
+    final saved = AlertConfig.fromJson(
+      jsonDecode(jsonEncode(const AlertConfig(atAdhan: false, customMinutes: 300, allMosques: true, skipMosques: ['n']).toJson())),
+      const AlertConfig(),
+    );
+    expect([saved.atAdhan, saved.customMinutes, saved.allMosques, saved.skipMosques], [false, 300, true, ['n']]);
     c.dispose();
   });
 
@@ -338,7 +378,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Change the mosque for this day'), findsOneWidget);
-    expect(find.textContaining('Sound, timing and message'), findsOneWidget);
+    expect(find.text('When to ring, mosque, sound and message'), findsOneWidget);
     expect(tester.takeException(), isNull);
     c.dispose();
   });

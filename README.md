@@ -31,7 +31,8 @@
 
 ### Alarms & notifications
 - Per alert: **Off / Notification / Full alarm**, sound (4 original built-in tones, system sound, or **your own file such as an adhan MP3**), vibration, reminder X minutes before, **custom message**, and a test button.
-- Ring at **iqamah instead of adhan**, or get a "leave for the mosque" reminder before iqamah. With both set, the alert rings that many minutes before iqamah instead of at it.
+- Each prayer rings at **any combination** of: the adhan, the iqamah, a reminder before iqamah, a reminder before adhan, and a custom clock time. The same page picks the **mosque for that prayer** (or for today only).
+- Optional alerts for **all your mosques** (choose which), with same-minute alerts combined.
 - Reminder minutes move one minute at a time, or tap the number to type it. Each prayer on the Today screen shows when its reminder will ring.
 - Extra reminders: Fajr ending (before sunrise), Tahajjud, Duha, Sehri/Imsak (Ramadan only, or always), prohibited-time start, Friday Surah al-Kahf.
 - Snooze and auto-stop length.

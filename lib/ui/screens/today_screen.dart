@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/prayer_models.dart';
 import '../../data/models.dart';
+import '../../services/alarm_planner.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/mosque_choice.dart';
@@ -333,7 +334,10 @@ class _PrayerTile extends StatelessWidget {
     final jamaah = c.jamaahFor(day, prayer);
     final alert = c.settings.alert(_key);
     // Every alert for this prayer that does not ring at the adhan itself.
-    final reminders = c.alertTimesFor(day, prayer)?.remindersExcept(day[prayer]) ?? const <DateTime>[];
+    final reminders = [
+      for (final a in c.alertsFor(day, prayer))
+        if (a.kind != PrayerAlertKind.adhan) a.at,
+    ];
     final status = c.record(day.date).status(prayer);
     final highlight = isCurrent || isNext;
     final fg = isCurrent ? Colors.white : cs.onSurface;
@@ -376,7 +380,7 @@ class _PrayerTile extends StatelessWidget {
                 Text('Iqamah ${f(jamaah.at)} · ${jamaah.place}${jamaah.dayOnly ? ' · today only' : ''}',
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: sub)),
               if (reminders.isNotEmpty)
-                Text('Reminder at ${reminders.map(f).join(' · ')}',
+                Text('Reminder at ${reminders.take(3).map(f).join(' · ')}${reminders.length > 3 ? ' +${reminders.length - 3}' : ''}',
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: sub)),
             ]),
           ),
@@ -532,9 +536,7 @@ Future<void> showStatusSheet(BuildContext context, DateTime date, Prayer p, {Pra
   String f(DateTime t) => TimeFmt.hm(c.tzh.local(t), h24: h24);
   final jamaah = day == null ? null : c.jamaahFor(day, p);
   final alert = c.settings.alert(AlertKey.forPrayer(p));
-  final times = day == null ? null : c.alertTimesFor(day, p);
-  final earlyAt = times?.early;
-  final iqamahReminderAt = times?.beforeIqamah;
+  final alerts = day == null ? const <PrayerAlert>[] : c.alertsFor(day, p);
 
   final r = await showModalBottomSheet<Object>(
     context: context,
@@ -559,12 +561,12 @@ Future<void> showStatusSheet(BuildContext context, DateTime date, Prayer p, {Pra
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 24),
                 leading: Icon(alert.style.icon, color: alert.enabled ? cs.primary : cs.onSurfaceVariant),
-                title: Text(times == null ? 'Alert off' : '${alert.style.label} at ${f(times.main)}'),
-                subtitle: Text([
-                  if (earlyAt != null) 'Reminder at ${f(earlyAt)}',
-                  if (iqamahReminderAt != null) 'Iqamah reminder at ${f(iqamahReminderAt)}',
-                  'Sound, timing and message',
-                ].join(' · ')),
+                title: Text(!alert.enabled
+                    ? 'Alert off'
+                    : alerts.isEmpty
+                        ? '${alert.style.label} · no time chosen'
+                        : '${alert.style.label} at ${alerts.map((a) => f(a.at)).join(', ')}'),
+                subtitle: const Text('When to ring, mosque, sound and message'),
                 trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
                 onTap: () => Navigator.pop(ctx, _PrayerAction.alert),
               ),

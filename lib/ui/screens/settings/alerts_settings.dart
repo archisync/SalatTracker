@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../../core/prayer_models.dart';
 import '../../../data/models.dart';
+import '../../../services/alarm_planner.dart';
 import '../../../services/platform_bridge.dart';
 import '../../widgets/common.dart';
+import '../../widgets/mosque_choice.dart';
+import '../mosques_screen.dart';
 
 class AlertsSettingsPage extends StatelessWidget {
   const AlertsSettingsPage({super.key});
@@ -21,13 +24,17 @@ class AlertsSettingsPage extends StatelessWidget {
       final a = s.alert(k);
       if (!a.enabled) return 'Off';
       final parts = [a.style.label, a.sound == AlertSound.custom ? 'Custom sound' : a.sound.label];
-      if (a.preMinutes > 0) parts.add('${a.preMinutes} min before');
-      if (k.isPrayer && c.mosques.isNotEmpty) {
-        if (a.atIqamah) {
-          parts.add(a.iqamahReminder > 0 ? '${a.iqamahReminder} min before iqamah' : 'at iqamah');
-        } else if (a.iqamahReminder > 0) {
-          parts.add('+ ${a.iqamahReminder} min before iqamah');
-        }
+      if (k.isPrayer) {
+        final when = [
+          if (a.preMinutes > 0) '${a.preMinutes} min before',
+          if (a.atAdhan) 'adhan',
+          if (a.atIqamah) 'iqamah',
+          if (a.iqamahReminder > 0) '${a.iqamahReminder} min before iqamah',
+          if (a.customMinutes != null) minutesToHm(a.customMinutes!, h24: s.use24h),
+        ];
+        parts.add(when.isEmpty ? 'no time chosen' : when.join(', '));
+      } else if (a.preMinutes > 0) {
+        parts.add('${a.preMinutes} min before');
       }
       return parts.join(' · ');
     }
@@ -127,6 +134,76 @@ class AlertsSettingsPage extends StatelessWidget {
   }
 }
 
+/// A reminder that is switched on or off, with its minutes shown while on.
+class _MinutesOption extends StatelessWidget {
+  const _MinutesOption({
+    required this.icon,
+    required this.title,
+    required this.hint,
+    required this.unit,
+    required this.value,
+    required this.onChanged,
+  });
+  final IconData icon;
+  final String title;
+  final String hint;
+
+  /// What the minutes count back from, e.g. "before iqamah".
+  final String unit;
+
+  /// Minutes; 0 means the reminder is off.
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = value > 0;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      SwitchTile(
+        icon: icon,
+        title: title,
+        subtitle: on ? '$value min $unit' : hint,
+        value: on,
+        onChanged: (v) => onChanged(v ? 10 : 0),
+      ),
+      if (on)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(72, 0, 16, 10),
+          child: Row(children: [
+            Expanded(
+              child: Text('Minutes $unit', style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ),
+            Stepper2(value: value, min: 1, max: 120, signed: false, onChanged: onChanged),
+          ]),
+        ),
+    ]);
+  }
+}
+
+/// One mosque in the "all my mosques" list.
+class _MosqueCheck extends StatelessWidget {
+  const _MosqueCheck({required this.name, required this.planned, required this.detail, required this.included, required this.onChanged});
+  final String name;
+  final bool planned;
+  final String? detail;
+  final bool included;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final on = planned || included;
+    return ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.only(left: 72, right: 12),
+      title: Text(name, style: const TextStyle(fontWeight: FontWeight.w500)),
+      subtitle: Text([if (planned) 'Planned mosque', ?detail].join(' · '), style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+      trailing: Checkbox(value: on, onChanged: planned ? null : (v) => onChanged(v ?? false)),
+      onTap: planned ? null : () => onChanged(!on),
+    );
+  }
+}
+
 class AlertDetailPage extends StatefulWidget {
   const AlertDetailPage({super.key, required this.alertKey});
   final AlertKey alertKey;
@@ -195,6 +272,20 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
     }
   }
 
+  /// Asks for the fixed clock time of the "Custom time" option, starting
+  /// from the current one or today's adhan.
+  Future<void> _pickCustomTime(AlertConfig a, Prayer prayer) async {
+    final c = AppScope.read(context);
+    var initial = a.customMinutes;
+    final day = c.today;
+    if (initial == null && day != null) {
+      final t = c.tzh.local(day[prayer]);
+      initial = t.hour * 60 + t.minute;
+    }
+    final minutes = await pickTimeOfDay(context, initial ?? 13 * 60, h24: c.settings.use24h);
+    if (minutes != null && mounted) await _set(a.copyWith(customMinutes: minutes));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppScope.of(context);
@@ -209,8 +300,15 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
     // included), which is what the iqamah options below refer to.
     final jamaah = day == null || prayer == null ? null : c.jamaahFor(day, prayer);
     final hasMosque = c.mosques.isNotEmpty;
-    final times = day == null || prayer == null ? null : c.alertTimesFor(day, prayer);
-    final earlyAt = times?.early;
+    final alerts = day == null || prayer == null ? const <PrayerAlert>[] : c.alertsFor(day, prayer);
+    final nothingChosen = !a.atAdhan && !a.atIqamah && a.iqamahReminder == 0 && a.preMinutes == 0 && a.customMinutes == null;
+    final today = c.tzh.today();
+    final todayChoice = prayer == null ? null : c.settings.dayMosques[TimeFmt.key(today)]?[prayer];
+    final iqamahHint = !hasMosque
+        ? 'Add a mosque first'
+        : jamaah == null
+            ? 'No mosque is planned for this prayer today'
+            : 'Today ${fmt(jamaah.at)} · ${jamaah.place}';
     final preLabel = switch (k) {
       AlertKey.sunrise => 'Warn before sunrise',
       AlertKey.suhoor => 'Remind before Sehri ends',
@@ -278,12 +376,12 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                 onTap: () => c.testAlarm(k),
               ),
             ]),
-            SettingsGroup(title: 'Timing', children: [
-              if (supportsPre)
+            if (prayer == null && supportsPre)
+              SettingsGroup(title: 'Timing', children: [
                 SettingTile(
                   icon: Icons.timer_outlined,
                   title: preLabel,
-                  subtitle: a.preMinutes == 0 ? 'Off' : (earlyAt != null ? 'Today at ${fmt(earlyAt)}' : null),
+                  subtitle: a.preMinutes == 0 ? 'Off' : null,
                   trailing: Stepper2(
                     value: a.preMinutes,
                     min: 0,
@@ -292,50 +390,138 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                     onChanged: (v) => _set(a.copyWith(preMinutes: v)),
                   ),
                 ),
-              if (k.isPrayer) ...[
+              ]),
+            if (prayer != null) ...[
+              // Any combination of these can be on; each one is its own alert.
+              SettingsGroup(title: 'When to ring', children: [
+                SwitchTile(
+                  icon: Icons.campaign_outlined,
+                  title: 'At adhan',
+                  subtitle: day == null ? 'When the prayer time begins' : 'Today ${fmt(day[prayer])}',
+                  value: a.atAdhan,
+                  onChanged: (v) => _set(a.copyWith(atAdhan: v)),
+                ),
                 SwitchTile(
                   icon: Icons.groups_rounded,
-                  title: 'Ring at iqamah instead of adhan',
-                  subtitle: !hasMosque
-                      ? 'Add a mosque first'
-                      : jamaah == null
-                          ? 'No mosque is chosen for ${k.prayer!.label} today'
-                          : 'Today: iqamah ${fmt(jamaah.at)} · ${jamaah.place}',
+                  title: 'At iqamah',
+                  subtitle: iqamahHint,
                   value: a.atIqamah && hasMosque,
                   onChanged: hasMosque ? (v) => _set(a.copyWith(atIqamah: v)) : (_) {},
                 ),
-                if (hasMosque)
+                _MinutesOption(
+                  icon: Icons.directions_walk_rounded,
+                  title: 'Reminder before iqamah',
+                  hint: hasMosque ? 'Time to get to the mosque' : 'Add a mosque first',
+                  unit: 'before iqamah',
+                  value: hasMosque ? a.iqamahReminder : 0,
+                  onChanged: hasMosque ? (v) => _set(a.copyWith(iqamahReminder: v)) : (_) {},
+                ),
+                _MinutesOption(
+                  icon: Icons.timer_outlined,
+                  title: 'Reminder before adhan',
+                  hint: 'A heads-up before the prayer time begins',
+                  unit: 'before adhan',
+                  value: a.preMinutes,
+                  onChanged: (v) => _set(a.copyWith(preMinutes: v)),
+                ),
+                SwitchTile(
+                  icon: Icons.schedule_rounded,
+                  title: 'Custom time',
+                  subtitle: a.customMinutes == null
+                      ? 'Ring at a time you choose'
+                      : 'Every day at ${minutesToHm(a.customMinutes!, h24: h24)}',
+                  value: a.customMinutes != null,
+                  onChanged: (v) => v ? _pickCustomTime(a, prayer) : _set(a.copyWith(clearCustomTime: true)),
+                ),
+                if (a.customMinutes != null)
                   SettingTile(
-                    icon: Icons.directions_walk_rounded,
-                    title: 'Remind before iqamah',
-                    subtitle: a.iqamahReminder == 0
-                        ? 'Off — time to walk to the mosque'
-                        : a.atIqamah
-                            ? 'Rings this early instead of at iqamah'
-                            : 'Extra notification before iqamah',
-                    trailing: Stepper2(
-                      value: a.iqamahReminder,
-                      min: 0,
-                      max: 120,
-                      signed: false,
-                      onChanged: (v) => _set(a.copyWith(iqamahReminder: v)),
+                    icon: Icons.edit_calendar_outlined,
+                    title: 'Change the custom time',
+                    trailing: OutlinedButton(
+                      onPressed: () => _pickCustomTime(a, prayer),
+                      child: Text(minutesToHm(a.customMinutes!, h24: h24)),
                     ),
                   ),
-              ],
-            ]),
-            if (times != null) ...[
-              const SizedBox(height: 10),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  [
-                    'Today this rings at ${fmt(times.main)}',
-                    if (times.early != null) 'reminder at ${fmt(times.early!)}',
-                    if (times.beforeIqamah != null) 'iqamah reminder at ${fmt(times.beforeIqamah!)}',
-                  ].join(' · '),
-                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
+              ]),
+              if (nothingChosen)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+                  child: Text('No time is chosen, so this alert will not ring. Turn on at least one option above.',
+                      style: TextStyle(color: cs.error, fontSize: 12.5)),
                 ),
-              ),
+              if (day != null && alerts.isNotEmpty) ...[
+                const SectionHeader("Today's alerts"),
+                AppCard(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(children: [
+                    for (final x in alerts)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(
+                          x.full && a.style == AlertStyle.alarm ? Icons.alarm_rounded : Icons.notifications_none_rounded,
+                          color: cs.primary,
+                        ),
+                        title: Text(x.label),
+                        trailing: Text(fmt(x.at),
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
+                      ),
+                  ]),
+                ),
+              ],
+              SettingsGroup(title: 'Mosque', children: [
+                if (!hasMosque)
+                  SettingTile(
+                    icon: Icons.add_business_outlined,
+                    title: 'Add a mosque',
+                    subtitle: 'Needed for the iqamah options',
+                    onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const MosqueEditor())),
+                  )
+                else ...[
+                  SettingTile(
+                    icon: Icons.mosque_outlined,
+                    title: 'Mosque for ${prayer.label}',
+                    subtitle: usualMosqueLabel(c, prayer),
+                    onTap: () => showMosqueChoiceSheet(context, prayer: prayer),
+                  ),
+                  SettingTile(
+                    icon: Icons.today_rounded,
+                    title: 'Today only',
+                    subtitle: todayChoice == null ? 'As usual' : mosqueChoiceLabel(c, todayChoice),
+                    onTap: () => showMosqueChoiceSheet(context, prayer: prayer, date: today),
+                  ),
+                ],
+              ]),
+              SettingsGroup(title: 'Advanced', children: [
+                if (c.mosques.length > 1) ...[
+                  SwitchTile(
+                    icon: Icons.hub_outlined,
+                    title: 'Alert for all my mosques',
+                    subtitle: 'The iqamah options above also apply to your other mosques. Alerts at the same '
+                        'minute are combined, and the other mosques arrive as notifications.',
+                    value: a.allMosques,
+                    onChanged: (v) => _set(a.copyWith(allMosques: v)),
+                  ),
+                  if (a.allMosques)
+                    for (final m in c.mosques)
+                      _MosqueCheck(
+                        name: m.name,
+                        // The planned mosque always alerts; the others can be left out.
+                        planned: jamaah?.mosque?.id == m.id,
+                        detail: day == null ? null : 'Iqamah ${fmt(c.iqamahFor(day, prayer, m)!)}',
+                        included: !a.skipMosques.contains(m.id),
+                        onChanged: (v) => _set(a.copyWith(
+                          skipMosques: v ? (a.skipMosques.where((id) => id != m.id).toList()) : [...a.skipMosques, m.id],
+                        )),
+                      ),
+                ],
+                SwitchTile(
+                  icon: Icons.notifications_active_outlined,
+                  title: 'Reminders use the alert style',
+                  subtitle: 'Off: a reminder is a notification whenever a ring time is also chosen',
+                  value: a.fullReminders,
+                  onChanged: (v) => _set(a.copyWith(fullReminders: v)),
+                ),
+              ]),
             ],
             const SectionHeader('Custom message'),
             TextField(

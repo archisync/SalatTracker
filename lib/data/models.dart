@@ -156,16 +156,33 @@ class AlertConfig {
   final String customSound;
   final bool vibrate;
 
-  /// Extra reminder N minutes before the time (0 = off).
+  /// Reminder N minutes before the time (0 = off). For the five prayers this
+  /// is "before adhan".
   final int preMinutes;
 
-  /// Ring at the iqamah time of the mosque chosen for this prayer instead of
-  /// the adhan time.
+  // The five prayers can ring at any combination of the times below.
+
+  /// Ring at the adhan (start of the prayer time).
+  final bool atAdhan;
+
+  /// Ring at the iqamah of the mosque planned for the prayer.
   final bool atIqamah;
 
-  /// Remind N minutes before iqamah (0 = off). Together with [atIqamah] this
-  /// takes over: the alert rings N minutes before iqamah instead of at it.
+  /// Remind N minutes before that iqamah (0 = off).
   final int iqamahReminder;
+
+  /// Ring at a fixed clock time every day (minutes after local midnight).
+  final int? customMinutes;
+
+  /// Iqamah alerts for every saved mosque, not only the planned one.
+  final bool allMosques;
+
+  /// Mosques left out of [allMosques] (ids).
+  final List<String> skipMosques;
+
+  /// Reminders use the alert style too (otherwise they are notifications
+  /// whenever one of the ring times is also chosen).
+  final bool fullReminders;
 
   /// Custom message shown in the notification / alarm (empty = default).
   final String message;
@@ -176,8 +193,13 @@ class AlertConfig {
     this.customSound = '',
     this.vibrate = true,
     this.preMinutes = 0,
+    this.atAdhan = true,
     this.atIqamah = false,
     this.iqamahReminder = 0,
+    this.customMinutes,
+    this.allMosques = false,
+    this.skipMosques = const [],
+    this.fullReminders = false,
     this.message = '',
   });
 
@@ -189,8 +211,14 @@ class AlertConfig {
     String? customSound,
     bool? vibrate,
     int? preMinutes,
+    bool? atAdhan,
     bool? atIqamah,
     int? iqamahReminder,
+    int? customMinutes,
+    bool clearCustomTime = false,
+    bool? allMosques,
+    List<String>? skipMosques,
+    bool? fullReminders,
     String? message,
   }) =>
       AlertConfig(
@@ -199,8 +227,13 @@ class AlertConfig {
         customSound: customSound ?? this.customSound,
         vibrate: vibrate ?? this.vibrate,
         preMinutes: preMinutes ?? this.preMinutes,
+        atAdhan: atAdhan ?? this.atAdhan,
         atIqamah: atIqamah ?? this.atIqamah,
         iqamahReminder: iqamahReminder ?? this.iqamahReminder,
+        customMinutes: clearCustomTime ? null : (customMinutes ?? this.customMinutes),
+        allMosques: allMosques ?? this.allMosques,
+        skipMosques: skipMosques ?? this.skipMosques,
+        fullReminders: fullReminders ?? this.fullReminders,
         message: message ?? this.message,
       );
 
@@ -210,21 +243,34 @@ class AlertConfig {
         'custom': customSound,
         'vib': vibrate,
         'pre': preMinutes,
+        'adhan': atAdhan,
         'iqamah': atIqamah,
         'iqr': iqamahReminder,
+        'at': customMinutes,
+        'allM': allMosques,
+        'skipM': skipMosques,
+        'fullR': fullReminders,
         'msg': message,
       };
 
   static AlertConfig fromJson(Object? j, AlertConfig fallback) {
     if (j is! Map) return fallback;
+    final atIqamah = _bool(j['iqamah'], false);
+    final at = j['at'];
     return AlertConfig(
       style: _enumByName(AlertStyle.values, j['style'], fallback.style),
       sound: _enumByName(AlertSound.values, j['sound'], fallback.sound),
       customSound: _str(j['custom'], ''),
       vibrate: _bool(j['vib'], fallback.vibrate),
       preMinutes: _int(j['pre'], fallback.preMinutes).clamp(0, 240),
-      atIqamah: _bool(j['iqamah'], false),
+      // Older data had "ring at iqamah instead of adhan" as a single switch.
+      atAdhan: _bool(j['adhan'], !atIqamah),
+      atIqamah: atIqamah,
       iqamahReminder: _int(j['iqr'], 0).clamp(0, 120),
+      customMinutes: at is num ? at.toInt().clamp(0, 24 * 60 - 1) : null,
+      allMosques: _bool(j['allM'], false),
+      skipMosques: j['skipM'] is List ? (j['skipM'] as List).whereType<String>().toList() : const [],
+      fullReminders: _bool(j['fullR'], false),
       message: _str(j['msg'], ''),
     );
   }

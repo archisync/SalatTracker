@@ -562,11 +562,10 @@ class AppController extends ChangeNotifier {
   DateTime? iqamahFor(PrayerDay day, Prayer p, [Mosque? mosque]) =>
       mosque != null ? IqamahCalc.time(mosque, day, p, tzh) : jamaahFor(day, p)?.at;
 
-  /// When the alerts for prayer [p] on [day] fire (null when its alert is off).
-  PrayerAlertTimes? alertTimesFor(PrayerDay day, Prayer p) {
-    if (!p.isFard) return null;
-    return AlarmPlanner.prayerAlerts(settings.alert(AlertKey.forPrayer(p)), day[p], jamaahFor(day, p));
-  }
+  /// Every alert planned for prayer [p] on [day], earliest first (empty when
+  /// its alert is off).
+  List<PrayerAlert> alertsFor(PrayerDay day, Prayer p) =>
+      AlarmPlanner.prayerAlerts(s: settings, mosques: mosques, day: day, p: p, tzh: tzh);
 
   String nextMosqueName() {
     var n = mosques.length + 1;
@@ -729,7 +728,7 @@ class AppController extends ChangeNotifier {
     _events = AlarmPlanner.plan(days: days, s: settings, mosques: mosques, tzh: tzh, place: loc.name);
     if (Platform.isAndroid) {
       await AndroidBridge.schedule({
-        'events': _events.take(400).map((e) => e.toJson()).toList(),
+        'events': _events.take(600).map((e) => e.toJson()).toList(),
         'days': AlarmPlanner.widgetDays(days, settings, tzh),
         'place': loc.display,
         'config': {

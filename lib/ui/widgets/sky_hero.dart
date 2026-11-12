@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../core/prayer_models.dart';
+import '../../services/alarm_planner.dart';
 import '../../services/app_controller.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -129,11 +130,11 @@ class _Body extends StatelessWidget {
         ? (forbidden == null ? 'Duha time' : forbidden.title.split(' (').first)
         : current.labelOn(c.tzh.local(m.currentStart ?? now));
     final jamaah = c.jamaahFor(m.nextDay, m.next);
-    // The next alert for the coming prayer that rings before its adhan time.
+    // The next alert for the coming prayer other than its adhan.
     DateTime? reminder;
-    for (final t in c.alertTimesFor(m.nextDay, m.next)?.remindersExcept(m.nextAt) ?? const <DateTime>[]) {
-      if (t.isAfter(now)) {
-        reminder = t;
+    for (final a in c.alertsFor(m.nextDay, m.next)) {
+      if (a.kind != PrayerAlertKind.adhan && a.at.isAfter(now)) {
+        reminder = a.at;
         break;
       }
     }

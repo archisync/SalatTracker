@@ -113,38 +113,57 @@ class IqamahCalc {
   }
 }
 
-/// When the alerts for one obligatory prayer fire.
-class PrayerAlertTimes {
-  /// The alert itself (alarm or notification).
-  final DateTime main;
+enum PrayerAlertKind { beforeAdhan, adhan, beforeIqamah, iqamah, custom }
 
-  /// [main] is tied to the iqamah rather than the adhan.
-  final bool atIqamah;
+/// One alert planned for an obligatory prayer on one day.
+class PrayerAlert {
+  final PrayerAlertKind kind;
+  final DateTime at; // UTC
 
-  /// Minutes before iqamah that [main] rings (0 = at the iqamah / adhan).
-  final int leadMinutes;
+  /// Rings with the configured alert style; otherwise it is a notification.
+  final bool full;
 
-  /// "Reminder before": a notification ahead of [main].
-  final DateTime? early;
+  /// Minutes before the adhan / iqamah (reminders only).
+  final int minutes;
 
-  /// "Remind before iqamah" as a separate notification (adhan-based alerts).
-  final DateTime? beforeIqamah;
+  /// The iqamah this alert belongs to (iqamah kinds only).
+  final DateTime? iqamah;
 
-  const PrayerAlertTimes({required this.main, this.atIqamah = false, this.leadMinutes = 0, this.early, this.beforeIqamah});
+  /// Where that iqamah is held; several mosques when their times coincide.
+  final List<String> places;
 
-  /// Every alert time that is not the adhan itself, earliest first.
-  List<DateTime> remindersExcept(DateTime adhan) {
-    final out = <DateTime>[];
-    for (final t in [early, beforeIqamah, main]) {
-      if (t == null || t.isAtSameMomentAs(adhan) || out.any((o) => o.isAtSameMomentAs(t))) continue;
-      out.add(t);
-    }
-    out.sort();
-    return out;
+  const PrayerAlert({required this.kind, required this.at, required this.full, this.minutes = 0, this.iqamah, this.places = const []});
+
+  String get where => places.join(', ');
+
+  /// Short description for lists ("Adhan", "10 min before iqamah · Mosque 1").
+  String get label {
+    final mosque = places.isEmpty ? '' : ' · $where';
+    return switch (kind) {
+      PrayerAlertKind.beforeAdhan => '$minutes min before adhan',
+      PrayerAlertKind.adhan => 'Adhan',
+      PrayerAlertKind.beforeIqamah => '$minutes min before iqamah$mosque',
+      PrayerAlertKind.iqamah => 'Iqamah$mosque',
+      PrayerAlertKind.custom => 'Custom time',
+    };
   }
+
+  PrayerAlert _with({bool? full, List<String>? places}) => PrayerAlert(
+        kind: kind,
+        at: at,
+        full: full ?? this.full,
+        minutes: minutes,
+        iqamah: iqamah,
+        places: places ?? this.places,
+      );
 }
 
 class AlarmPlanner {
+  // Event ids are positional: 100000 + day * [_slotsPerDay] + slot. Each of
+  // the five prayers owns [_slotsPerPrayer] slots; the other alerts follow.
+  static const _slotsPerPrayer = 30;
+  static const _slotsPerDay = 200;
+
   static const _defaultMessages = {
     AlertKey.fajr: 'Prayer is better than sleep. As-salatu khayrun min an-nawm.',
     AlertKey.dhuhr: 'Come to prayer, come to success.',
@@ -153,30 +172,111 @@ class AlarmPlanner {
     AlertKey.isha: 'End your day with Isha and Witr.',
   };
 
-  /// Alert times for a prayer with config [c], or null when its alert is off.
+  /// Every alert for prayer [p] on [day], earliest first (empty when its
+  /// alert is off). The prayer's settings choose any combination of:
   ///
-  /// * Adhan-based: rings at the adhan; "remind before iqamah" is an extra
-  ///   notification.
-  /// * Iqamah-based: rings at the iqamah, or — when "remind before iqamah" is
-  ///   set — that many minutes before it instead.
-  static PrayerAlertTimes? prayerAlerts(AlertConfig c, DateTime adhan, Jamaah? jamaah) {
-    if (!c.enabled) return null;
-    final ringAt = c.atIqamah ? jamaah : null;
-    final lead = ringAt == null ? 0 : c.iqamahReminder;
-    final main = ringAt == null ? adhan : ringAt.at.subtract(Duration(minutes: lead));
-    DateTime? beforeIqamah;
-    if (ringAt == null && jamaah != null && c.iqamahReminder > 0) {
-      final t = jamaah.at.subtract(Duration(minutes: c.iqamahReminder));
-      // Skip it when it would ring together with the main alert.
-      if (!t.isAtSameMomentAs(main)) beforeIqamah = t;
+  /// * a reminder before the adhan,
+  /// * the adhan itself,
+  /// * the iqamah of the mosque planned for the prayer,
+  /// * a reminder before that iqamah,
+  /// * a fixed clock time.
+  ///
+  /// With "all mosques" the two iqamah alerts are repeated for the other
+  /// saved mosques. The chosen ring times use the alert style; reminders are
+  /// notifications unless they are all there is (or the user asked otherwise),
+  /// and so are the alerts for mosques other than the planned one.
+  static List<PrayerAlert> prayerAlerts({
+    required AppSettings s,
+    required List<Mosque> mosques,
+    required PrayerDay day,
+    required Prayer p,
+    required TimeZoneHelper tzh,
+  }) {
+    if (!p.isFard) return const [];
+    final c = s.alert(AlertKey.forPrayer(p));
+    if (!c.enabled) return const [];
+    final adhan = day[p];
+    final jamaah = IqamahCalc.resolve(s, mosques, day, p, tzh);
+
+    // The congregations to alert for: the planned one first.
+    final congregations = <(DateTime, String)>[];
+    if (jamaah != null) {
+      congregations.add((jamaah.at, jamaah.place));
+      if (c.allMosques) {
+        for (final m in mosques) {
+          if (m.id == jamaah.mosque?.id || c.skipMosques.contains(m.id)) continue;
+          final t = IqamahCalc.time(m, day, p, tzh);
+          if (t != null) congregations.add((t, m.name));
+        }
+      }
     }
-    return PrayerAlertTimes(
-      main: main,
-      atIqamah: ringAt != null,
-      leadMinutes: lead,
-      early: c.preMinutes > 0 ? main.subtract(Duration(minutes: c.preMinutes)) : null,
-      beforeIqamah: beforeIqamah,
-    );
+
+    final custom = c.customMinutes;
+    // Never leave a prayer silent because no congregation is planned that
+    // day: alerts that depend on an iqamah then fall back to the adhan.
+    final iqamahOnly = !c.atAdhan && custom == null && (c.atIqamah || c.iqamahReminder > 0);
+    final atAdhan = c.atAdhan || (iqamahOnly && jamaah == null);
+    final hasRing = atAdhan || custom != null || (c.atIqamah && jamaah != null);
+    final loudReminders = c.fullReminders || !hasRing;
+
+    final out = <PrayerAlert>[];
+    if (c.preMinutes > 0) {
+      out.add(PrayerAlert(
+        kind: PrayerAlertKind.beforeAdhan,
+        at: adhan.subtract(Duration(minutes: c.preMinutes)),
+        full: loudReminders,
+        minutes: c.preMinutes,
+      ));
+    }
+    if (atAdhan) out.add(PrayerAlert(kind: PrayerAlertKind.adhan, at: adhan, full: true));
+    if (custom != null) {
+      out.add(PrayerAlert(kind: PrayerAlertKind.custom, at: IqamahCalc._atLocal(tzh, day.date, custom), full: true));
+    }
+    for (var i = 0; i < congregations.length; i++) {
+      final (at, place) = congregations[i];
+      final planned = i == 0;
+      if (c.atIqamah) {
+        out.add(PrayerAlert(kind: PrayerAlertKind.iqamah, at: at, full: planned, iqamah: at, places: [place]));
+      }
+      if (c.iqamahReminder > 0) {
+        out.add(PrayerAlert(
+          kind: PrayerAlertKind.beforeIqamah,
+          at: at.subtract(Duration(minutes: c.iqamahReminder)),
+          full: loudReminders && planned,
+          minutes: c.iqamahReminder,
+          iqamah: at,
+          places: [place],
+        ));
+      }
+    }
+    return _mergeSameTime(out);
+  }
+
+  /// Alerts falling on the same minute become one: the same kind at several
+  /// mosques is merged into a single alert naming them all; otherwise the
+  /// more important one stays (a ring over a reminder, the iqamah first).
+  static List<PrayerAlert> _mergeSameTime(List<PrayerAlert> alerts) {
+    const rank = [
+      PrayerAlertKind.iqamah,
+      PrayerAlertKind.adhan,
+      PrayerAlertKind.custom,
+      PrayerAlertKind.beforeIqamah,
+      PrayerAlertKind.beforeAdhan,
+    ];
+    final byTime = <int, PrayerAlert>{};
+    for (final a in alerts) {
+      final t = a.at.millisecondsSinceEpoch;
+      final b = byTime[t];
+      if (b == null) {
+        byTime[t] = a;
+      } else if (a.kind == b.kind) {
+        byTime[t] = b._with(full: a.full || b.full, places: [...b.places, ...a.places]);
+      } else {
+        final aWins = a.full != b.full ? a.full : rank.indexOf(a.kind) < rank.indexOf(b.kind);
+        byTime[t] = (aWins ? a : b)._with(full: a.full || b.full);
+      }
+    }
+    return byTime.values.toList()..sort((a, b) => a.at.compareTo(b.at));
   }
 
   static List<AlarmEvent> plan({
@@ -199,7 +299,7 @@ class AlarmPlanner {
         slot++;
         if (!at.isAfter(now)) return;
         out.add(AlarmEvent(
-          id: 100000 + di * 40 + slot,
+          id: 100000 + di * _slotsPerDay + slot,
           at: at,
           key: key,
           title: title,
@@ -213,53 +313,40 @@ class AlarmPlanner {
         ));
       }
 
-      // Five daily prayers.
-      for (final key in [AlertKey.fajr, AlertKey.dhuhr, AlertKey.asr, AlertKey.maghrib, AlertKey.isha]) {
+      // Five daily prayers: each has its own block of ids.
+      for (var k = 0; k < Prayer.fard.length; k++) {
+        final p = Prayer.fard[k];
+        final key = AlertKey.forPrayer(p);
         final c = s.alert(key);
-        final p = key.prayer!;
         final name = p.labelOn(day.date);
         final adhan = day[p];
         final jamaah = IqamahCalc.resolve(s, mosques, day, p, tzh);
-        final times = prayerAlerts(c, adhan, jamaah);
-        if (times == null) {
-          slot += 3;
-          continue;
-        }
-        final mainAt = times.main;
-        final early = times.early;
-        if (early != null) {
-          final what = !times.atIqamah
-              ? '$name begins at ${fmt(adhan)}'
-              : times.leadMinutes > 0
-                  ? 'Iqamah at ${jamaah!.place} is at ${fmt(jamaah.at)}'
-                  : 'Iqamah at ${jamaah!.place} at ${fmt(mainAt)}';
-          add(key, early, times.leadMinutes > 0 ? '$name reminder' : '$name in ${c.preMinutes} minutes', what, c,
-              heading: name, forceNotification: true);
-        } else {
-          slot++;
-        }
-        final beforeIqamah = times.beforeIqamah;
-        if (beforeIqamah != null) {
-          add(key, beforeIqamah, 'Iqamah in ${c.iqamahReminder} min · ${jamaah!.place}', '$name jama\'ah at ${fmt(jamaah.at)}', c,
-              heading: name, forceNotification: true);
-        } else {
-          slot++;
-        }
         final msg = c.message.trim().isNotEmpty ? c.message.trim() : (_defaultMessages[key] ?? '');
-        final String title;
-        final String where;
-        if (!times.atIqamah) {
-          title = "It's time for $name";
-          where = jamaah == null ? '${fmt(mainAt)} · $place' : '${fmt(mainAt)} · iqamah ${fmt(jamaah.at)} at ${jamaah.place}';
-        } else if (times.leadMinutes > 0) {
-          title = '$name iqamah in ${times.leadMinutes} min · ${jamaah!.place}';
-          where = 'Jama\'ah at ${fmt(jamaah.at)} · $place';
-        } else {
-          title = 'Iqamah · $name at ${jamaah!.place}';
-          where = '${fmt(mainAt)} · $place';
+        slot = k * _slotsPerPrayer;
+        for (final a in prayerAlerts(s: s, mosques: mosques, day: day, p: p, tzh: tzh).take(_slotsPerPrayer)) {
+          final String title;
+          final String body;
+          switch (a.kind) {
+            case PrayerAlertKind.beforeAdhan:
+              title = '$name in ${a.minutes} minutes';
+              body = '$name begins at ${fmt(adhan)}';
+            case PrayerAlertKind.adhan:
+              title = "It's time for $name";
+              body = '${jamaah == null ? '${fmt(adhan)} · $place' : '${fmt(adhan)} · iqamah ${fmt(jamaah.at)} at ${jamaah.place}'}\n$msg';
+            case PrayerAlertKind.custom:
+              title = '$name · ${fmt(a.at)}';
+              body = '$name ${a.at.isBefore(adhan) ? 'begins' : 'began'} at ${fmt(adhan)} · $place\n$msg';
+            case PrayerAlertKind.beforeIqamah:
+              title = 'Iqamah in ${a.minutes} min · ${a.where}';
+              body = '$name jama\'ah at ${fmt(a.iqamah ?? a.at)}';
+            case PrayerAlertKind.iqamah:
+              title = 'Iqamah · $name at ${a.where}';
+              body = '${fmt(a.at)} · $place\n$msg';
+          }
+          add(key, a.at, title, body, c, heading: name, forceNotification: !a.full);
         }
-        add(key, mainAt, title, '$where\n$msg', c, heading: name);
       }
+      slot = Prayer.fard.length * _slotsPerPrayer;
 
       // Sunrise: end of Fajr.
       {
