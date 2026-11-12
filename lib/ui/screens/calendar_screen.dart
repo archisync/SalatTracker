@@ -26,12 +26,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final hLast = days.isEmpty ? null : days.last.hijri;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Monthly timetable')),
+      appBar: AppBar(title: const Text('Monthly timetable'), actions: [
+        if (month.year != today.year || month.month != today.month)
+          TextButton.icon(
+            onPressed: () => setState(() => _month = DateTime(today.year, today.month)),
+            icon: const Icon(Icons.today_rounded, size: 18),
+            label: const Text('This month'),
+          ),
+        const SizedBox(width: 8),
+      ]),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
             IconButton.filledTonal(
+              tooltip: 'Previous month',
               onPressed: () => setState(() => _month = DateTime(month.year, month.month - 1)),
               icon: const Icon(Icons.chevron_left_rounded),
             ),
@@ -48,6 +57,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               ]),
             ),
             IconButton.filledTonal(
+              tooltip: 'Next month',
               onPressed: () => setState(() => _month = DateTime(month.year, month.month + 1)),
               icon: const Icon(Icons.chevron_right_rounded),
             ),
@@ -59,12 +69,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
           decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(14)),
           child: Row(children: [
-            const SizedBox(width: 52, child: Text('Date', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12))),
+            SizedBox(width: 52, child: Text('Date', style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w600, fontSize: 12))),
             for (final p in cols)
               Expanded(
                 child: Text(p == Prayer.sunrise ? 'Rise' : p.label,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12)),
+                    style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w600, fontSize: 12)),
               ),
           ]),
         ),

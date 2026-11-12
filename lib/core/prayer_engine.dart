@@ -147,21 +147,27 @@ class PrayerEngine {
       );
     }
 
+    // Polar day/night: no sunrise or sunset. Fall back to a nominal day so the
+    // app keeps working (times will be flagged by being equal to noon ± 6h).
+    // This must happen before the fixed-minute rules below, otherwise a NaN
+    // sunset would leak into Maghrib/Isha for interval-based methods.
+    final polar = h.sunrise.isNaN || h.sunset.isNaN;
+    if (polar) {
+      h.sunrise = h.noon - 6;
+      h.sunset = h.noon + 6;
+    }
+
     // Fixed-minute rules.
-    if (method.maghribAngle == null) h.maghrib = h.sunset + method.maghribMinutes / 60.0;
+    if (method.maghribAngle == null) {
+      h.maghrib = h.sunset + method.maghribMinutes / 60.0;
+    } else if (polar && h.maghrib.isNaN) {
+      h.maghrib = h.sunset;
+    }
     if (method.ishaAngle == null) {
       final mins = (params.ramadan && method.id == 4) ? 120 : (method.ishaMinutes ?? 90);
       h.isha = h.maghrib + mins / 60.0;
     }
     h.dhuhr = h.noon + method.dhuhrMinutes / 60.0;
-
-    // Polar day/night: no sunrise or sunset. Fall back to a nominal day so the
-    // app keeps working (times will be flagged by being equal to noon ± 6h).
-    if (h.sunrise.isNaN || h.sunset.isNaN) {
-      h.sunrise = h.noon - 6;
-      h.sunset = h.noon + 6;
-      if (h.maghrib.isNaN) h.maghrib = h.sunset;
-    }
     if (h.asr.isNaN) h.asr = h.noon + (h.sunset - h.noon) / 2;
 
     _adjustHighLatitudes(h, y, m, d);
@@ -208,6 +214,11 @@ class PrayerEngine {
       final mPortion = portion(method.maghribAngle!) * night;
       if (h.maghrib.isNaN || (h.maghrib - h.sunset) > mPortion) h.maghrib = h.sunset + mPortion;
     }
+    // Last line of defence: never hand a NaN to the caller (it would throw
+    // when converted to a DateTime).
+    if (h.fajr.isNaN) h.fajr = h.sunrise - 1.5;
+    if (h.maghrib.isNaN) h.maghrib = h.sunset;
+    if (h.isha.isNaN) h.isha = h.maghrib + 1.5;
   }
 
   // Moonsighting Committee (Khalid Shaukat) seasonal twilight, in minutes.

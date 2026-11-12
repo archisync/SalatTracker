@@ -67,6 +67,13 @@ class TasbihScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Tasbih'), actions: [
         IconButton(
+          tooltip: 'Undo last count',
+          icon: const Icon(Icons.undo_rounded),
+          onPressed: t.count == 0
+              ? null
+              : () => c.updateTasbih(t.copyWith(count: t.count - 1, lifetime: t.lifetime > 0 ? t.lifetime - 1 : 0)),
+        ),
+        IconButton(
           tooltip: 'Reset',
           icon: const Icon(Icons.restart_alt_rounded),
           onPressed: () => c.updateTasbih(t.copyWith(count: 0)),
@@ -95,6 +102,7 @@ class TasbihScreen extends StatelessWidget {
           const SizedBox(height: 24),
           Center(
             child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: () => _tap(context, c),
               child: SizedBox(
                 width: 260,

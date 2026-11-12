@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -147,6 +149,12 @@ class _MosqueEditorState extends State<MosqueEditor> {
   late final TextEditingController _address;
   late final TextEditingController _notes;
   bool _locating = false;
+  late final String _initial;
+
+  Mosque get _edited => m.copyWith(name: _name.text.trim(), address: _address.text.trim(), notes: _notes.text.trim());
+  bool get _dirty => jsonEncode(_edited.toJson()) != _initial;
+
+  void _onText() => setState(() {});
 
   @override
   void initState() {
@@ -161,6 +169,10 @@ class _MosqueEditorState extends State<MosqueEditor> {
     _name = TextEditingController(text: m.name);
     _address = TextEditingController(text: m.address);
     _notes = TextEditingController(text: m.notes);
+    _initial = jsonEncode(_edited.toJson());
+    for (final t in [_name, _address, _notes]) {
+      t.addListener(_onText);
+    }
   }
 
   @override
@@ -174,8 +186,11 @@ class _MosqueEditorState extends State<MosqueEditor> {
   Future<void> _save() async {
     final c = AppScope.read(context);
     final name = _name.text.trim().isEmpty ? c.nextMosqueName() : _name.text.trim();
-    await c.saveMosque(m.copyWith(name: name, address: _address.text.trim(), notes: _notes.text.trim()));
-    if (mounted) Navigator.pop(context);
+    await c.saveMosque(_edited.copyWith(name: name));
+    if (mounted) {
+      toast(context, 'Mosque saved');
+      Navigator.pop(context);
+    }
   }
 
   Future<void> _useHere() async {
@@ -184,6 +199,7 @@ class _MosqueEditorState extends State<MosqueEditor> {
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
       );
+      if (!mounted) return;
       setState(() => m = m.copyWith(latitude: pos.latitude, longitude: pos.longitude));
     } catch (_) {
       if (!mounted) return;
@@ -203,7 +219,15 @@ class _MosqueEditorState extends State<MosqueEditor> {
     final day = c.today;
     final existing = widget.mosque != null;
 
-    return Scaffold(
+    return PopScope(
+      // Leaving with unsaved edits asks first instead of silently dropping them.
+      canPop: !_dirty,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final discard = await confirm(context, 'Discard changes?', 'Your edits to this mosque have not been saved.', ok: 'Discard', destructive: true);
+        if (discard && context.mounted) Navigator.pop(context);
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(existing ? 'Edit mosque' : 'New mosque'),
         actions: [
@@ -250,6 +274,13 @@ class _MosqueEditorState extends State<MosqueEditor> {
                 prayer: p,
                 rule: m.rule(p),
                 preview: day == null ? null : TimeFmt.hm(c.tzh.local(c.iqamahFor(day, p, m)!), h24: h24),
+                defaultFixed: () {
+                  if (day == null) return 13 * 60;
+                  // Today's adhan plus the current offset, rounded up to 5 minutes.
+                  final adhan = c.tzh.local(day[p]);
+                  final mins = adhan.hour * 60 + adhan.minute + m.rule(p).offsetMinutes;
+                  return (((mins + 4) ~/ 5) * 5) % (24 * 60);
+                }(),
                 h24: h24,
                 onChanged: (r) => setState(() => m = m.copyWith(iqamah: {...m.iqamah, p: r})),
               ),
@@ -320,15 +351,19 @@ class _MosqueEditorState extends State<MosqueEditor> {
           ),
         ],
       ),
+      ),
     );
   }
 }
 
 class _IqamahRow extends StatelessWidget {
-  const _IqamahRow({required this.prayer, required this.rule, required this.preview, required this.h24, required this.onChanged});
+  const _IqamahRow({required this.prayer, required this.rule, required this.preview, required this.defaultFixed, required this.h24, required this.onChanged});
   final Prayer prayer;
   final IqamahRule rule;
   final String? preview;
+
+  /// Sensible first value when switching to a fixed time (minutes after midnight).
+  final int defaultFixed;
   final bool h24;
   final ValueChanged<IqamahRule> onChanged;
 
@@ -354,7 +389,11 @@ class _IqamahRow extends StatelessWidget {
               ButtonSegment(value: IqamahMode.fixed, label: Text('Fixed')),
             ],
             selected: {rule.mode},
-            onSelectionChanged: (s) => onChanged(rule.copyWith(mode: s.first)),
+            onSelectionChanged: (s) => onChanged(rule.copyWith(
+              mode: s.first,
+              // A fixed time left at 00:00 would silently fall back to the adhan.
+              fixedMinutes: s.first == IqamahMode.fixed && rule.fixedMinutes == 0 ? defaultFixed : null,
+            )),
           ),
           const Spacer(),
           if (rule.mode == IqamahMode.offset)
@@ -362,7 +401,7 @@ class _IqamahRow extends StatelessWidget {
           else
             OutlinedButton(
               onPressed: () async {
-                final t = await pickTimeOfDay(context, rule.fixedMinutes == 0 ? 13 * 60 : rule.fixedMinutes, h24: h24);
+                final t = await pickTimeOfDay(context, rule.fixedMinutes == 0 ? defaultFixed : rule.fixedMinutes, h24: h24);
                 if (t != null) onChanged(rule.copyWith(fixedMinutes: t));
               },
               child: Text(minutesToHm(rule.fixedMinutes, h24: h24)),

@@ -58,6 +58,56 @@ class AppearanceSettingsPage extends StatelessWidget {
                 ),
               ),
           ]),
+          const SectionHeader('Text size'),
+          AppCard(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.text_fields_rounded, size: 16),
+                Expanded(
+                  child: Slider(
+                    value: s.textScale.clamp(0.85, 1.3).toDouble(),
+                    min: 0.85,
+                    max: 1.3,
+                    divisions: 9,
+                    label: '${(s.textScale * 100).round()}%',
+                    onChanged: (v) => set((x) => x.copyWith(textScale: (v * 20).round() / 20)),
+                  ),
+                ),
+                const Icon(Icons.text_fields_rounded, size: 26),
+              ]),
+              Row(children: [
+                Expanded(
+                  child: Text('${(s.textScale * 100).round()}% · applied on top of your system font size',
+                      style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5)),
+                ),
+                if (s.textScale != 1.0)
+                  TextButton(onPressed: () => set((x) => x.copyWith(textScale: 1.0)), child: const Text('Reset')),
+              ]),
+            ]),
+          ),
+          SettingsGroup(title: 'Today screen', children: [
+            SwitchTile(
+              icon: Icons.wb_sunny_outlined,
+              title: 'Sun path',
+              subtitle: 'Arc of the sun with the prohibited windows',
+              value: s.showSunPath,
+              onChanged: (v) => set((x) => x.copyWith(showSunPath: v)),
+            ),
+            SwitchTile(
+              icon: Icons.do_not_disturb_on_outlined,
+              title: 'Prohibited prayer times',
+              value: s.showProhibited,
+              onChanged: (v) => set((x) => x.copyWith(showProhibited: v)),
+            ),
+            SwitchTile(
+              icon: Icons.auto_awesome_outlined,
+              title: 'More times',
+              subtitle: 'Imsak, Duha, midnight, thirds of the night',
+              value: s.showExtraTimes,
+              onChanged: (v) => set((x) => x.copyWith(showExtraTimes: v)),
+            ),
+          ]),
           SettingsGroup(title: 'Display', children: [
             SwitchTile(
               icon: Icons.contrast_rounded,

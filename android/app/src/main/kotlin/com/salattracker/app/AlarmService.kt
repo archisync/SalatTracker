@@ -43,6 +43,7 @@ class AlarmService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private val handler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable { stopRinging() }
+    private var fadeRamp: Runnable? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -113,6 +114,30 @@ class AlarmService : Service() {
         if (!start(uri)) {
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.let { start(it) }
         }
+        if (loop && AlarmStore.fadeIn(this)) startFadeIn()
+    }
+
+    /** Starts quietly and reaches full volume after about 30 seconds. */
+    private fun startFadeIn() {
+        var step = 0
+        fun setLevel() {
+            val v = (0.15f + step * 0.085f).coerceAtMost(1f)
+            try {
+                player?.setVolume(v, v)
+            } catch (ignored: Exception) {
+            }
+        }
+        setLevel()
+        val ramp = object : Runnable {
+            override fun run() {
+                if (player == null) return
+                step++
+                setLevel()
+                if (step < 10) handler.postDelayed(this, 3000L)
+            }
+        }
+        fadeRamp = ramp
+        handler.postDelayed(ramp, 3000L)
     }
 
     @Suppress("DEPRECATION")
@@ -167,6 +192,8 @@ class AlarmService : Service() {
 
     private fun stopPlayback() {
         handler.removeCallbacks(autoStop)
+        fadeRamp?.let { handler.removeCallbacks(it) }
+        fadeRamp = null
         try {
             player?.stop()
         } catch (ignored: Exception) {

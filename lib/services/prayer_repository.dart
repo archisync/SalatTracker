@@ -63,8 +63,10 @@ class PrayerRepository {
       months.add((d.year, d.month));
     }
     var changed = false;
+    final wanted = <String>{};
     for (final (y, m) in months) {
       final key = _monthKey(s, loc, y, m);
+      wanted.add(key);
       if (_cachedMonth(key) != null || _failedRecently.contains(key)) continue;
       try {
         final data = await _api.aladhanMonth(
@@ -85,18 +87,20 @@ class PrayerRepository {
         _failedRecently.add(key);
       }
     }
-    await _pruneCache();
+    await _pruneCache(wanted);
     return changed;
   }
 
   void clearFailures() => _failedRecently.clear();
 
-  /// Keeps the on-disk cache small: at most 12 cached months.
-  Future<void> _pruneCache() async {
-    final keys = _prefs.getKeys().where((k) => k.startsWith(_cachePrefix)).toList();
-    if (keys.length <= 12) return;
+  /// Keeps the on-disk cache small: at most 12 cached months. Months in
+  /// [keep] (the ones currently in use) are never removed.
+  Future<void> _pruneCache(Set<String> keep) async {
+    final keys = _prefs.getKeys().where((k) => k.startsWith(_cachePrefix) && !keep.contains(k)).toList();
+    final excess = keys.length + keep.length - 12;
+    if (excess <= 0) return;
     keys.sort((a, b) => _monthOrder(a).compareTo(_monthOrder(b)));
-    for (final k in keys.take(keys.length - 12)) {
+    for (final k in keys.take(excess)) {
       await _prefs.remove(k);
       _memory.remove(k);
     }
@@ -104,7 +108,8 @@ class PrayerRepository {
 
   static int _monthOrder(String key) {
     final ym = key.split(':').last.split('-');
-    return int.parse(ym[0]) * 12 + int.parse(ym[1]);
+    if (ym.length != 2) return 0;
+    return (int.tryParse(ym[0]) ?? 0) * 12 + (int.tryParse(ym[1]) ?? 0);
   }
 
   Future<void> clearCache() async {
@@ -131,7 +136,11 @@ class PrayerRepository {
     // Align solar date with the civil date in the location's time zone.
     final noonLocal = tzh.local(raw.dhuhr);
     final noonDate = DateTime(noonLocal.year, noonLocal.month, noonLocal.day);
-    final diff = date.difference(noonDate).inDays;
+    // Compare as UTC dates: local DateTimes can be 23/25 h apart across a DST
+    // change, which would truncate to the wrong number of days.
+    final diff = DateTime.utc(date.year, date.month, date.day)
+        .difference(DateTime.utc(noonDate.year, noonDate.month, noonDate.day))
+        .inDays;
     if (diff != 0) {
       final d = DateTime(date.year, date.month, date.day + diff);
       raw = engine.compute(d.year, d.month, d.day);

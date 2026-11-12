@@ -115,8 +115,13 @@ class _Body extends StatelessWidget {
     if (current == Prayer.fajr) {
       endsNote = 'Fajr ends at sunrise ${TimeFmt.hm(c.tzh.local(m.currentEnd!), h24: h24)}';
     } else if (current == Prayer.isha && c.today != null) {
-      final mid = now.isBefore(c.today!.midnight) ? c.today!.midnight : c.yesterday!.midnight;
-      if (now.isBefore(mid)) endsNote = 'Best before midnight ${TimeFmt.hm(c.tzh.local(mid), h24: h24)}';
+      // Before Fajr the Isha in progress is last night's, whose midnight
+      // belongs to yesterday's record.
+      final lastNight = c.yesterday != null && now.isBefore(c.today![Prayer.fajr]);
+      final mid = lastNight ? c.yesterday!.midnight : c.today!.midnight;
+      endsNote = now.isBefore(mid)
+          ? 'Best before midnight ${TimeFmt.hm(c.tzh.local(mid), h24: h24)}'
+          : 'Past midnight · pray before Fajr';
     } else if (current == null && c.today != null) {
       endsNote = 'Ishraq from ${TimeFmt.hm(c.tzh.local(c.today!.ishraq), h24: h24)}';
     }

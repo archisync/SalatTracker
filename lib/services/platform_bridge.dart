@@ -73,8 +73,11 @@ class AndroidBridge {
   static Future<String?> openFile() => _call<String>('openFile');
 
   /// Compass heading in degrees (0 = north) plus sensor accuracy 0..3.
-  static Stream<(double, int)> compass() => _compass
-      .receiveBroadcastStream()
+  /// Passing the coordinates lets the native side correct for magnetic
+  /// declination, so the heading is relative to true north like the Qibla
+  /// bearing.
+  static Stream<(double, int)> compass({double? latitude, double? longitude}) => _compass
+      .receiveBroadcastStream(latitude == null || longitude == null ? null : {'lat': latitude, 'lng': longitude})
       .map((e) => ((e['azimuth'] as num).toDouble(), (e['accuracy'] as num?)?.toInt() ?? 3));
 }
 
@@ -115,6 +118,9 @@ class WindowsBridge {
   static Future<void> setAlwaysOnTop(bool v) => _call('setAlwaysOnTop', v);
   static Future<void> playSound(String path, {bool loop = false}) => _call('playSound', {'path': path, 'loop': loop});
   static Future<void> stopSound() => _call('stopSound');
+
+  /// Volume of the currently open alarm sound, 0–1000.
+  static Future<void> setVolume(int volume) => _call('setVolume', volume);
   static Future<void> notify(String title, String body) => _call('notify', {'title': title, 'body': body});
   static Future<void> setTrayInfo(String tooltip, String nextLabel, bool ringing) =>
       _call('setTrayInfo', {'tooltip': tooltip, 'next': nextLabel, 'ringing': ringing});

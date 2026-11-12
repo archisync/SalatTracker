@@ -15,27 +15,61 @@ class QiblaScreen extends StatefulWidget {
   State<QiblaScreen> createState() => _QiblaScreenState();
 }
 
-class _QiblaScreenState extends State<QiblaScreen> {
+class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
   StreamSubscription<(double, int)>? _sub;
   double? _heading;
   double _smoothed = 0;
   int _accuracy = 3;
   bool _hasSensor = false;
   bool _wasAligned = false;
+  bool _tabActive = true;
+  bool _foreground = true;
+  (double, double)? _coords;
+  (double, double)? _listeningFor;
 
   @override
   void initState() {
     super.initState();
-    if (Platform.isAndroid) _start();
+    WidgetsBinding.instance.addObserver(this);
+    if (Platform.isAndroid) {
+      AndroidBridge.hasCompass().then((v) {
+        if (!mounted) return;
+        setState(() => _hasSensor = v);
+        _syncSensor();
+      });
+    }
   }
 
-  Future<void> _start() async {
-    _hasSensor = await AndroidBridge.hasCompass();
-    if (!_hasSensor) {
-      if (mounted) setState(() {});
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tabActive = TabActive.of(context);
+    final loc = AppScope.of(context).settings.location;
+    _coords = loc == null ? null : (loc.latitude, loc.longitude);
+    _syncSensor();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _syncSensor();
+  }
+
+  /// The compass only runs while this screen is actually visible; otherwise
+  /// the sensor would drain the battery for as long as the app is open.
+  void _syncSensor() {
+    final want = Platform.isAndroid && _hasSensor && _tabActive && _foreground && _coords != null;
+    if (!want) {
+      _sub?.cancel();
+      _sub = null;
+      _listeningFor = null;
       return;
     }
-    _sub = AndroidBridge.compass().listen((e) {
+    if (_sub != null && _listeningFor == _coords) return;
+    _sub?.cancel();
+    _listeningFor = _coords;
+    _heading = null;
+    _sub = AndroidBridge.compass(latitude: _coords!.$1, longitude: _coords!.$2).listen((e) {
       final h = e.$1;
       // Shortest-path low-pass filter so the dial never spins the long way round.
       if (_heading == null) {
@@ -57,12 +91,15 @@ class _QiblaScreenState extends State<QiblaScreen> {
         });
       }
     }, onError: (_) {
+      _sub?.cancel();
+      _sub = null;
       if (mounted) setState(() => _hasSensor = false);
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     super.dispose();
   }
@@ -79,7 +116,8 @@ class _QiblaScreenState extends State<QiblaScreen> {
     final distance = Qibla.distanceKm(loc.latitude, loc.longitude);
     final live = _heading != null;
     final heading = live ? _smoothed : 0.0;
-    var diff = (bearing - (live ? _heading! : 0)) % 360;
+    // Use the smoothed heading so the text agrees with the dial.
+    var diff = (bearing - heading) % 360;
     if (diff > 180) diff -= 360;
     final aligned = live && diff.abs() < 4;
     if (aligned && !_wasAligned && c.settings.haptics) HapticFeedback.heavyImpact();

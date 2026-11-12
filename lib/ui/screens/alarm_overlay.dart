@@ -35,7 +35,8 @@ class _AlarmOverlayState extends State<AlarmOverlay> with SingleTickerProviderSt
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
-              child: Padding(
+              // Scrollable so a small window never clips the Stop button.
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(28),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   AnimatedBuilder(

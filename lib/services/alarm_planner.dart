@@ -50,8 +50,10 @@ class IqamahCalc {
   static DateTime? time(Mosque? mosque, PrayerDay day, Prayer p, TimeZoneHelper tzh) {
     if (mosque == null || !p.isFard) return null;
     final adhan = day[p];
+    // Build the wall-clock time directly (not midnight + minutes) so it stays
+    // correct on days when the clocks change.
     DateTime atLocal(int minutes) =>
-        tz.TZDateTime(tzh.location, day.date.year, day.date.month, day.date.day).add(Duration(minutes: minutes)).toUtc();
+        tz.TZDateTime(tzh.location, day.date.year, day.date.month, day.date.day, (minutes ~/ 60) % 24, minutes % 60).toUtc();
     if (p == Prayer.dhuhr && day.isFriday && mosque.jumuah.isNotEmpty) {
       final t = atLocal(mosque.jumuah.first);
       return t.isBefore(adhan) ? adhan : t;

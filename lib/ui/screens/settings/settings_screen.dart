@@ -83,6 +83,13 @@ class SettingsScreen extends StatelessWidget {
           ]),
           SettingsGroup(title: 'Tracker', children: [
             SwitchTile(
+              icon: Icons.fact_check_outlined,
+              title: 'Ask "Did you pray?"',
+              subtitle: 'A quick prompt on Today, 20 minutes after each prayer begins',
+              value: s.askAfterPrayer,
+              onChanged: (v) => c.updateSettings((x) => x.copyWith(askAfterPrayer: v), reschedule: false),
+            ),
+            SwitchTile(
               icon: Icons.add_task_rounded,
               title: 'Track extra good deeds',
               subtitle: 'Witr, Tahajjud, Duha, Sunnah, Quran, fasting',

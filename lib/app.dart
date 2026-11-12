@@ -28,7 +28,16 @@ class SalatTrackerApp extends StatelessWidget {
             themeMode: s.themeMode,
             theme: AppTheme.build(s, Brightness.light),
             darkTheme: AppTheme.build(s, Brightness.dark),
-            builder: (context, child) => _SystemChrome(child: child!),
+            builder: (context, child) {
+              // User text size on top of the system font scale, kept within a
+              // range the layouts are designed for.
+              final mq = MediaQuery.of(context);
+              final scale = (mq.textScaler.scale(1) * s.textScale).clamp(0.8, 1.6).toDouble();
+              return MediaQuery(
+                data: mq.copyWith(textScaler: TextScaler.linear(scale)),
+                child: _SystemChrome(child: child!),
+              );
+            },
             home: s.onboarded && controller.hasLocation ? const AppShell() : const OnboardingScreen(),
           );
         },

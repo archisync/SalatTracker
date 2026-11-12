@@ -6,8 +6,11 @@ import '../../../data/models.dart';
 import '../../widgets/common.dart';
 
 class LocationSettingsPage extends StatefulWidget {
-  const LocationSettingsPage({super.key, this.onboarding = false});
+  const LocationSettingsPage({super.key, this.onboarding = false, this.onPicked});
   final bool onboarding;
+
+  /// Called after a location was chosen during onboarding.
+  final VoidCallback? onPicked;
   @override
   State<LocationSettingsPage> createState() => _LocationSettingsPageState();
 }
@@ -19,6 +22,7 @@ class _LocationSettingsPageState extends State<LocationSettingsPage> {
   bool _searching = false;
   bool _locating = false;
   String? _error;
+  int _searchSeq = 0;
 
   @override
   void dispose() {
@@ -28,13 +32,22 @@ class _LocationSettingsPageState extends State<LocationSettingsPage> {
   }
 
   void _onQuery(String q) {
+    setState(() {}); // refresh the clear button
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 450), () => _search(q));
   }
 
   Future<void> _search(String q) async {
+    if (!mounted) return;
+    _debounce?.cancel();
+    // Only the newest request may update the list; slower, older responses
+    // would otherwise overwrite fresher results.
+    final seq = ++_searchSeq;
     if (q.trim().length < 2) {
-      setState(() => _results = []);
+      setState(() {
+        _results = [];
+        _searching = false;
+      });
       return;
     }
     setState(() {
@@ -43,11 +56,16 @@ class _LocationSettingsPageState extends State<LocationSettingsPage> {
     });
     try {
       final r = await AppScope.read(context).api.searchPlaces(q);
-      if (mounted) setState(() => _results = r);
+      if (mounted && seq == _searchSeq) {
+        setState(() {
+          _results = r;
+          if (r.isEmpty) _error = 'No places found for "${q.trim()}".';
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Search failed. Check your internet connection.');
+      if (mounted && seq == _searchSeq) setState(() => _error = 'Search failed. Check your internet connection.');
     } finally {
-      if (mounted) setState(() => _searching = false);
+      if (mounted && seq == _searchSeq) setState(() => _searching = false);
     }
   }
 
@@ -71,7 +89,13 @@ class _LocationSettingsPageState extends State<LocationSettingsPage> {
   }
 
   void _done() {
-    if (widget.onboarding) return;
+    if (widget.onboarding) {
+      if (mounted) {
+        FocusScope.of(context).unfocus();
+        widget.onPicked?.call();
+      }
+      return;
+    }
     if (mounted) {
       toast(context, 'Location updated');
       Navigator.maybePop(context);
@@ -171,7 +195,18 @@ class _LocationSettingsPageState extends State<LocationSettingsPage> {
           decoration: InputDecoration(
             hintText: 'e.g. Dhaka, London, Makkah…',
             prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: _searching ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))) : null,
+            suffixIcon: _searching
+                ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                : (_query.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () {
+                          _query.clear();
+                          _search('');
+                        },
+                      )),
           ),
         ),
         const SizedBox(height: 8),

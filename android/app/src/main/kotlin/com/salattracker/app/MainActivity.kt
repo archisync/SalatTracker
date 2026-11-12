@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -294,6 +295,7 @@ private class CompassHandler(private val activity: MainActivity) : EventChannel.
     private val sm = activity.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private var sink: EventChannel.EventSink? = null
     private var accuracy = 3
+    private var declination = 0f
     private var last = 0L
     private val rot = FloatArray(9)
     private val remapped = FloatArray(9)
@@ -301,6 +303,17 @@ private class CompassHandler(private val activity: MainActivity) : EventChannel.
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         sink = events
+        // The sensor reports magnetic north; the Qibla bearing is from true north.
+        declination = 0f
+        val args = arguments as? Map<*, *>
+        val lat = (args?.get("lat") as? Number)?.toFloat()
+        val lng = (args?.get("lng") as? Number)?.toFloat()
+        if (lat != null && lng != null) {
+            try {
+                declination = GeomagneticField(lat, lng, 0f, System.currentTimeMillis()).declination
+            } catch (ignored: Exception) {
+            }
+        }
         val sensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
             ?: sm.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
         if (sensor == null) {
@@ -337,7 +350,7 @@ private class CompassHandler(private val activity: MainActivity) : EventChannel.
         }
         SensorManager.remapCoordinateSystem(rot, x, y, remapped)
         SensorManager.getOrientation(remapped, orientation)
-        var deg = Math.toDegrees(orientation[0].toDouble())
+        var deg = (Math.toDegrees(orientation[0].toDouble()) + declination) % 360.0
         if (deg < 0) deg += 360.0
         sink?.success(mapOf("azimuth" to deg, "accuracy" to accuracy))
     }

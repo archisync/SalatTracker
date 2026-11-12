@@ -160,6 +160,33 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('deleting the active mosque falls back to the next one', (tester) async {
+    final c = await makeController(
+      tester,
+      settings: const AppSettings(onboarded: true, location: dhaka, source: DataSource.offline, activeMosqueId: 'a'),
+      mosques: [const Mosque(id: 'a', name: 'Mosque A'), const Mosque(id: 'b', name: 'Mosque B')],
+    );
+    await tester.runAsync(() => c.deleteMosque('a'));
+    expect(c.activeMosque?.id, 'b');
+    await tester.runAsync(() => c.deleteMosque('b'));
+    expect(c.activeMosque, isNull);
+    expect(c.settings.activeMosqueId, isNull);
+    c.dispose();
+  });
+
+  testWidgets('best streak ignores malformed keys and counts consecutive days', (tester) async {
+    final c = await makeController(tester);
+    final full = {for (final p in Prayer.fard) p: PrayerStatus.onTime};
+    c.tracker = {
+      '2026-03-28': DayRecord(prayers: full),
+      '2026-03-29': DayRecord(prayers: full), // DST change in many zones
+      '2026-03-30': DayRecord(prayers: full),
+      'not-a-date': DayRecord(prayers: full),
+    };
+    expect(c.bestStreak, 3);
+    c.dispose();
+  });
+
   testWidgets('alarm planner creates future events with iqamah', (tester) async {
     final mosque = Mosque(id: 'm', name: 'Mosque 2', jumuah: const [13 * 60 + 15]);
     final c = await makeController(tester, mosques: [mosque]);

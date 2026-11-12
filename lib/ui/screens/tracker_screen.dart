@@ -36,11 +36,28 @@ class _TrackerScreenState extends State<TrackerScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Prayer tracker')),
+      appBar: AppBar(title: const Text('Prayer tracker'), actions: [
+        if (sel != today)
+          TextButton(onPressed: () => setState(() => _selected = null), child: const Text('Today')),
+        IconButton(
+          tooltip: 'Pick a date',
+          icon: const Icon(Icons.event_rounded),
+          onPressed: () async {
+            final d = await showDatePicker(
+              context: context,
+              initialDate: sel,
+              firstDate: DateTime(today.year - 5),
+              lastDate: today,
+            );
+            if (d != null && mounted) setState(() => _selected = DateTime(d.year, d.month, d.day));
+          },
+        ),
+        const SizedBox(width: 4),
+      ]),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
         children: [
-          _WeekStrip(selected: sel, today: today, onSelect: (d) => setState(() => _selected = d)),
+          _WeekStrip(selected: sel, today: today, onSelect: (d) => setState(() => _selected = d == today ? null : d)),
           const SizedBox(height: 12),
           AppCard(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
@@ -68,13 +85,29 @@ class _TrackerScreenState extends State<TrackerScreen> {
                           backgroundColor: rec.status(p) == s ? s.color.withValues(alpha: 0.16) : null,
                         ),
                         icon: Icon(s.icon, color: rec.status(p) == s ? s.color : cs.outline),
-                        onPressed: () {
-                          haptic(context);
-                          c.setStatus(sel, p, rec.status(p) == s ? PrayerStatus.none : s);
-                        },
+                        onPressed: !c.canMark(sel, p)
+                            ? null
+                            : () {
+                                haptic(context);
+                                c.setStatus(sel, p, rec.status(p) == s ? PrayerStatus.none : s);
+                              },
                       ),
                   ]),
+                  onTap: () => showStatusSheet(context, sel, p),
                   onLongPress: () => showStatusSheet(context, sel, p),
+                ),
+              if (Prayer.fard.any((p) => rec.status(p) == PrayerStatus.none && c.canMark(sel, p)))
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.done_all_rounded, size: 18),
+                    label: const Text('Mark the rest as prayed'),
+                    onPressed: () async {
+                      haptic(context, true);
+                      final n = await c.markAllPrayed(sel, PrayerStatus.onTime);
+                      if (context.mounted && n > 0) toast(context, '$n prayer${n == 1 ? '' : 's'} marked on time');
+                    },
+                  ),
                 ),
             ]),
           ),
@@ -164,7 +197,7 @@ class _TrackerScreenState extends State<TrackerScreen> {
                   ),
                 ]),
               const SizedBox(height: 4),
-              Text('Marking a prayer as "Missed" adds it here automatically. Tap − after making one up.',
+              Text('Marking a prayer as "Missed" adds it here automatically. Tap − after making one up, or tap a prayer above for "Made up (qada)".',
                   style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
               const SizedBox(height: 4),
             ]),

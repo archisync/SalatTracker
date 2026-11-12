@@ -96,6 +96,7 @@ object AlarmStore {
     fun durationMinutes(ctx: Context) = config(ctx).optInt("duration", 3).coerceIn(1, 30)
     fun persistent(ctx: Context) = config(ctx).optBoolean("persistent", false)
     fun alarmClockMode(ctx: Context) = config(ctx).optBoolean("alarmClock", true)
+    fun fadeIn(ctx: Context) = config(ctx).optBoolean("fadeIn", false)
 
     // --- Snoozed alarms ----------------------------------------------------
 

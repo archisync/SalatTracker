@@ -11,7 +11,9 @@ class AlarmReceiver : BroadcastReceiver() {
         try {
             val now = System.currentTimeMillis()
             AlarmStore.events(context)
-                .filter { it.style != "off" && it.at <= now + 30_000 && it.at > now - 3 * 60_000 }
+                // Without the exact-alarm permission, or in Doze, Android may deliver this
+                // broadcast several minutes late. A late alert is better than a missed one.
+                .filter { it.style != "off" && it.at <= now + 30_000 && it.at > now - 15 * 60_000 }
                 .filterNot { AlarmStore.wasDelivered(context, it) }
                 .forEach {
                     AlarmStore.markDelivered(context, it)

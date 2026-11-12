@@ -15,6 +15,19 @@ class AppScope extends InheritedNotifier<AppController> {
   static AppController read(BuildContext context) => context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }
 
+/// Tells a page inside the shell's [IndexedStack] whether it is the tab
+/// currently on screen, so it can pause sensors and other background work.
+class TabActive extends InheritedWidget {
+  const TabActive({super.key, required this.active, required super.child});
+  final bool active;
+
+  /// True when there is no enclosing shell (e.g. the page was pushed as a route).
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<TabActive>()?.active ?? true;
+
+  @override
+  bool updateShouldNotify(TabActive oldWidget) => oldWidget.active != active;
+}
+
 void haptic(BuildContext context, [bool strong = false]) {
   if (!AppScope.read(context).settings.haptics) return;
   strong ? HapticFeedback.mediumImpact() : HapticFeedback.selectionClick();

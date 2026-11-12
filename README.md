@@ -50,6 +50,7 @@
 - Phone layout with a bottom bar; desktop layout with a navigation rail.
 
 ### Your data
+- **Make it yours**: text size, which cards appear on Today, a "Did you pray?" prompt after each prayer, and alarms that fade in gently instead of starting at full volume.
 - **Export / import** everything (settings, alarms, mosques, tracker history, qada, tasbih) to a local JSON file, using the native file dialog on both Android and Windows, or via the clipboard. Nothing is uploaded; there are no accounts, analytics or ads.
 
 ---

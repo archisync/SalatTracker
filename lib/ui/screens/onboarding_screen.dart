@@ -35,11 +35,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppScope.of(context);
+    AppScope.of(context); // rebuild when settings change
     final cs = Theme.of(context).colorScheme;
     final pages = [
-      _Welcome(palette: c.settings.palette),
-      _Step(title: 'Where do you pray?', subtitle: 'Prayer times are calculated for your exact location.', child: const LocationSettingsPage(onboarding: true)),
+      const _Welcome(),
+      _Step(
+        title: 'Where do you pray?',
+        subtitle: 'Prayer times are calculated for your exact location.',
+        child: LocationSettingsPage(
+          onboarding: true,
+          onPicked: () {
+            if (_index == 1) _next();
+          },
+        ),
+      ),
       _Step(
         title: 'Your madhab',
         subtitle: 'This sets the start of Asr. You can change it any time.',
@@ -90,8 +99,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 }
 
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.palette});
-  final dynamic palette;
+  const _Welcome();
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;

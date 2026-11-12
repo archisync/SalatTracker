@@ -45,6 +45,7 @@ class TodayScreen extends StatelessWidget {
                         child: _InfoBanner(icon: Icons.cloud_off_rounded, text: c.syncError!),
                       ),
                     _OccasionBanner(day: day),
+                    const _PrayedPrompt(),
                     if (day.hijri.isRamadan || c.settings.alert(AlertKey.suhoor).enabled && !c.settings.suhoorOnlyRamadan)
                       Padding(padding: const EdgeInsets.only(top: 12), child: _FastingCard(day: day)),
                     SectionHeader(
@@ -56,12 +57,18 @@ class TodayScreen extends StatelessWidget {
                       ),
                     ),
                     _PrayerList(day: day),
-                    const SizedBox(height: 14),
-                    const SunArcCard(),
-                    SectionHeader('Prohibited prayer times', icon: Icons.do_not_disturb_on_outlined),
-                    _ForbiddenCard(day: day),
-                    SectionHeader('More times', icon: Icons.auto_awesome_outlined),
-                    _ExtraTimesCard(day: day),
+                    if (c.settings.showSunPath) ...[
+                      const SizedBox(height: 14),
+                      const SunArcCard(),
+                    ],
+                    if (c.settings.showProhibited) ...[
+                      const SectionHeader('Prohibited prayer times', icon: Icons.do_not_disturb_on_outlined),
+                      _ForbiddenCard(day: day),
+                    ],
+                    if (c.settings.showExtraTimes) ...[
+                      const SectionHeader('More times', icon: Icons.auto_awesome_outlined),
+                      _ExtraTimesCard(day: day),
+                    ],
                     const SizedBox(height: 14),
                     _SourceFooter(day: day),
                     const SizedBox(height: 110),
@@ -128,6 +135,68 @@ class _OccasionBanner extends StatelessWidget {
         color: Theme.of(context).colorScheme.primary,
         text: o ?? "Jumu'ah Mubarak — read Surah al-Kahf and send abundant salawat.",
       ),
+    );
+  }
+}
+
+/// "Did you pray …?" card for the most recent prayer that is still unmarked.
+class _PrayedPrompt extends StatelessWidget {
+  const _PrayedPrompt();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppScope.of(context);
+    if (!c.settings.askAfterPrayer) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: c.clock,
+      builder: (context, now, _) {
+        final ask = c.pendingPrompt(now);
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: ask == null
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: AppCard(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                    color: cs.primaryContainer.withValues(alpha: 0.45),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Icon(ask.prayer.icon, size: 20, color: cs.primary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Did you pray ${ask.prayer.labelOn(ask.date)}?',
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'More options',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.more_horiz_rounded),
+                          onPressed: () => showStatusSheet(context, ask.date, ask.prayer),
+                        ),
+                      ]),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final s in const [PrayerStatus.jamaah, PrayerStatus.onTime, PrayerStatus.late])
+                          ActionChip(
+                            avatar: Icon(s.icon, size: 18, color: s.color),
+                            label: Text(s.label),
+                            onPressed: () {
+                              haptic(context, true);
+                              c.setStatus(ask.date, ask.prayer, s);
+                            },
+                          ),
+                      ]),
+                    ]),
+                  ),
+                ),
+        );
+      },
     );
   }
 }
@@ -270,7 +339,7 @@ class _PrayerTile extends StatelessWidget {
               haptic(context);
               final next = AlertStyle.values[(alert.style.index + 1) % AlertStyle.values.length];
               c.updateSettings((s) => s.withAlert(_key, alert.copyWith(style: next)));
-              toast(context, '${prayer.label}: ${next.label}');
+              toast(context, '${prayer.label} alert: ${next.label} · long-press for options');
             },
             onLongPress: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AlertDetailPage(alertKey: _key))),
           ),
@@ -400,23 +469,31 @@ class _SourceFooter extends StatelessWidget {
 /// Bottom sheet for marking a prayer's status (shared with the tracker).
 Future<void> showStatusSheet(BuildContext context, DateTime date, Prayer p) async {
   final c = AppScope.read(context);
+  if (!c.canMark(date, p)) {
+    toast(context, "${p.labelOn(date)} hasn't started yet");
+    return;
+  }
   final current = c.record(date).status(p);
   final r = await showModalBottomSheet<PrayerStatus>(
     context: context,
+    isScrollControlled: true,
     builder: (ctx) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text('${p.labelOn(date)} · ${TimeFmt.dateShort(date)}', style: Theme.of(ctx).textTheme.titleLarge),
-        const SizedBox(height: 8),
-        for (final s in PrayerStatus.values)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-            leading: Icon(s.icon, color: s.color),
-            title: Text(s == PrayerStatus.none ? 'Clear' : s.label),
-            trailing: s == current ? const Icon(Icons.check_rounded) : null,
-            onTap: () => Navigator.pop(ctx, s),
-          ),
-        const SizedBox(height: 8),
-      ]),
+      // Scrollable: six options do not fit on short screens or large fonts.
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('${p.labelOn(date)} · ${TimeFmt.dateShort(date)}', style: Theme.of(ctx).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          for (final s in PrayerStatus.values)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              leading: Icon(s.icon, color: s.color),
+              title: Text(s == PrayerStatus.none ? 'Clear' : s.label),
+              trailing: s == current ? const Icon(Icons.check_rounded) : null,
+              onTap: () => Navigator.pop(ctx, s),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
     ),
   );
   if (r != null && context.mounted) {

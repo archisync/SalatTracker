@@ -66,6 +66,10 @@ class LocationInfo {
 
   static LocationInfo? fromJson(Object? j) {
     if (j is! Map) return null;
+    final lat = j['lat'], lng = j['lng'];
+    // A location without usable coordinates is worse than none: the app would
+    // silently show times for the wrong place.
+    if (lat is! num || lng is! num || lat.abs() > 90 || lng.abs() > 180) return null;
     return LocationInfo(
       name: _str(j['name'], 'My location'),
       country: _str(j['country'], ''),
@@ -262,6 +266,14 @@ class AppSettings {
   final bool dynamicSky;
   final bool haptics;
 
+  /// App-wide text size multiplier (0.85 – 1.3).
+  final double textScale;
+
+  // Today screen sections
+  final bool showSunPath;
+  final bool showProhibited;
+  final bool showExtraTimes;
+
   // Location
   final LocationInfo? location;
   final bool autoLocation;
@@ -290,6 +302,9 @@ class AppSettings {
   final bool persistentNotification;
   final bool alarmClockMode;
 
+  /// Start alarms quietly and raise the volume over the first 30 seconds.
+  final bool fadeInAlarm;
+
   // Tracker
   final bool trackExtras;
   final bool askAfterPrayer;
@@ -312,6 +327,10 @@ class AppSettings {
     this.showArabic = true,
     this.dynamicSky = true,
     this.haptics = true,
+    this.textScale = 1.0,
+    this.showSunPath = true,
+    this.showProhibited = true,
+    this.showExtraTimes = true,
     this.location,
     this.autoLocation = false,
     this.source = DataSource.api,
@@ -334,8 +353,9 @@ class AppSettings {
     this.suhoorOnlyRamadan = true,
     this.persistentNotification = false,
     this.alarmClockMode = true,
+    this.fadeInAlarm = false,
     this.trackExtras = true,
-    this.askAfterPrayer = false,
+    this.askAfterPrayer = true,
     this.launchAtStartup = true,
     this.startMinimized = true,
     this.closeToTray = true,
@@ -357,6 +377,10 @@ class AppSettings {
     bool? showArabic,
     bool? dynamicSky,
     bool? haptics,
+    double? textScale,
+    bool? showSunPath,
+    bool? showProhibited,
+    bool? showExtraTimes,
     LocationInfo? location,
     bool? autoLocation,
     DataSource? source,
@@ -379,6 +403,7 @@ class AppSettings {
     bool? suhoorOnlyRamadan,
     bool? persistentNotification,
     bool? alarmClockMode,
+    bool? fadeInAlarm,
     bool? trackExtras,
     bool? askAfterPrayer,
     bool? launchAtStartup,
@@ -398,6 +423,10 @@ class AppSettings {
         showArabic: showArabic ?? this.showArabic,
         dynamicSky: dynamicSky ?? this.dynamicSky,
         haptics: haptics ?? this.haptics,
+        textScale: textScale ?? this.textScale,
+        showSunPath: showSunPath ?? this.showSunPath,
+        showProhibited: showProhibited ?? this.showProhibited,
+        showExtraTimes: showExtraTimes ?? this.showExtraTimes,
         location: location ?? this.location,
         autoLocation: autoLocation ?? this.autoLocation,
         source: source ?? this.source,
@@ -420,6 +449,7 @@ class AppSettings {
         suhoorOnlyRamadan: suhoorOnlyRamadan ?? this.suhoorOnlyRamadan,
         persistentNotification: persistentNotification ?? this.persistentNotification,
         alarmClockMode: alarmClockMode ?? this.alarmClockMode,
+        fadeInAlarm: fadeInAlarm ?? this.fadeInAlarm,
         trackExtras: trackExtras ?? this.trackExtras,
         askAfterPrayer: askAfterPrayer ?? this.askAfterPrayer,
         launchAtStartup: launchAtStartup ?? this.launchAtStartup,
@@ -442,6 +472,10 @@ class AppSettings {
         'showArabic': showArabic,
         'dynamicSky': dynamicSky,
         'haptics': haptics,
+        'textScale': textScale,
+        'showSunPath': showSunPath,
+        'showProhibited': showProhibited,
+        'showExtraTimes': showExtraTimes,
         'location': location?.toJson(),
         'autoLocation': autoLocation,
         'source': source.name,
@@ -464,6 +498,7 @@ class AppSettings {
         'suhoorOnlyRamadan': suhoorOnlyRamadan,
         'persistentNotification': persistentNotification,
         'alarmClockMode': alarmClockMode,
+        'fadeInAlarm': fadeInAlarm,
         'trackExtras': trackExtras,
         'askAfterPrayer': askAfterPrayer,
         'launchAtStartup': launchAtStartup,
@@ -499,6 +534,10 @@ class AppSettings {
       showArabic: _bool(j['showArabic'], d.showArabic),
       dynamicSky: _bool(j['dynamicSky'], d.dynamicSky),
       haptics: _bool(j['haptics'], d.haptics),
+      textScale: _dbl(j['textScale'], d.textScale).clamp(0.85, 1.3).toDouble(),
+      showSunPath: _bool(j['showSunPath'], d.showSunPath),
+      showProhibited: _bool(j['showProhibited'], d.showProhibited),
+      showExtraTimes: _bool(j['showExtraTimes'], d.showExtraTimes),
       location: LocationInfo.fromJson(j['location']),
       autoLocation: _bool(j['autoLocation'], d.autoLocation),
       source: _enumByName(DataSource.values, j['source'], d.source),
@@ -508,19 +547,20 @@ class AppSettings {
       highLatRule: _enumByName(HighLatitudeRule.values, j['highLatRule'], d.highLatRule),
       midnightMode: _enumByName(MidnightMode.values, j['midnightMode'], d.midnightMode),
       adjustments: adj,
-      forbiddenSunrise: _int(j['forbiddenSunrise'], d.forbiddenSunrise),
-      forbiddenZawal: _int(j['forbiddenZawal'], d.forbiddenZawal),
-      forbiddenSunset: _int(j['forbiddenSunset'], d.forbiddenSunset),
+      forbiddenSunrise: _int(j['forbiddenSunrise'], d.forbiddenSunrise).clamp(5, 30),
+      forbiddenZawal: _int(j['forbiddenZawal'], d.forbiddenZawal).clamp(1, 30),
+      forbiddenSunset: _int(j['forbiddenSunset'], d.forbiddenSunset).clamp(5, 30),
       showNaflMakruh: _bool(j['showNaflMakruh'], d.showNaflMakruh),
-      imsakMinutes: _int(j['imsakMinutes'], d.imsakMinutes),
-      hijriAdjust: _int(j['hijriAdjust'], d.hijriAdjust),
+      imsakMinutes: _int(j['imsakMinutes'], d.imsakMinutes).clamp(0, 30),
+      hijriAdjust: _int(j['hijriAdjust'], d.hijriAdjust).clamp(-3, 3),
       hijriAfterMaghrib: _bool(j['hijriAfterMaghrib'], d.hijriAfterMaghrib),
       alerts: alerts,
-      snoozeMinutes: _int(j['snoozeMinutes'], d.snoozeMinutes),
-      alarmDuration: _int(j['alarmDuration'], d.alarmDuration),
+      snoozeMinutes: _int(j['snoozeMinutes'], d.snoozeMinutes).clamp(1, 30),
+      alarmDuration: _int(j['alarmDuration'], d.alarmDuration).clamp(1, 30),
       suhoorOnlyRamadan: _bool(j['suhoorOnlyRamadan'], d.suhoorOnlyRamadan),
       persistentNotification: _bool(j['persistentNotification'], d.persistentNotification),
       alarmClockMode: _bool(j['alarmClockMode'], d.alarmClockMode),
+      fadeInAlarm: _bool(j['fadeInAlarm'], d.fadeInAlarm),
       trackExtras: _bool(j['trackExtras'], d.trackExtras),
       askAfterPrayer: _bool(j['askAfterPrayer'], d.askAfterPrayer),
       launchAtStartup: _bool(j['launchAtStartup'], d.launchAtStartup),

@@ -56,6 +56,15 @@ void main() {
     expect(t.isha.isAfter(t.maghrib), isTrue);
   });
 
+  test('Polar day with an interval-based Isha method does not throw', () {
+    // Svalbard in June: no sunset. Umm al-Qura derives Isha from Maghrib, which
+    // used to propagate a NaN into the DateTime conversion.
+    final engine = PrayerEngine(78.22, 15.65, EngineParams(method: CalcMethod.byId(4), madhab: Madhab.shafii));
+    final t = engine.compute(2026, 6, 21);
+    expect(t.fajr.isBefore(t.sunrise), isTrue);
+    expect(t.isha.isAfter(t.maghrib), isTrue);
+  });
+
   test('Hijri date (tabular) is within a day of Umm al-Qura', () {
     final h = HijriDate.fromGregorian(DateTime(2026, 11, 12));
     expect(h.year, 1448);

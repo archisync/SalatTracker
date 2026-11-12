@@ -31,6 +31,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+  bool? _wasWide;
 
   static const _phone = [
     _Dest(Icons.wb_sunny_outlined, Icons.wb_sunny_rounded, 'Today', TodayScreen()),
@@ -55,11 +56,22 @@ class _AppShellState extends State<AppShell> {
     final c = AppScope.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 840;
     final dests = wide ? _wide : _phone;
+    // Keep the same page selected when the window is resized across the
+    // phone/desktop breakpoint (the two layouts order their tabs differently).
+    if (_wasWide != null && _wasWide != wide) {
+      final label = (_wasWide! ? _wide : _phone)[_index.clamp(0, (_wasWide! ? _wide : _phone).length - 1)].label;
+      final i = dests.indexWhere((d) => d.label == label);
+      _index = i >= 0 ? i : 0;
+    }
+    _wasWide = wide;
     final index = _index.clamp(0, dests.length - 1);
 
     final body = IndexedStack(
       index: index,
-      children: [for (final d in dests) HeroMode(enabled: false, child: d.page)],
+      children: [
+        for (var i = 0; i < dests.length; i++)
+          TabActive(active: i == index, child: HeroMode(enabled: false, child: dests[i].page)),
+      ],
     );
 
     final scaffold = wide
@@ -83,18 +95,25 @@ class _AppShellState extends State<AppShell> {
               ),
             ]),
           )
-        : Scaffold(
-            extendBody: true,
-            body: body,
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: index,
-              onDestinationSelected: (i) {
-                haptic(context);
-                setState(() => _index = i);
-              },
-              destinations: [
-                for (final d in dests) NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: d.label),
-              ],
+        : PopScope(
+            // Back from any other tab returns to Today before leaving the app.
+            canPop: index == 0,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) setState(() => _index = 0);
+            },
+            child: Scaffold(
+              extendBody: true,
+              body: body,
+              bottomNavigationBar: NavigationBar(
+                selectedIndex: index,
+                onDestinationSelected: (i) {
+                  haptic(context);
+                  setState(() => _index = i);
+                },
+                destinations: [
+                  for (final d in dests) NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: d.label),
+                ],
+              ),
             ),
           );
 

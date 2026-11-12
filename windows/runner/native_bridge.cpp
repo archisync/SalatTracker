@@ -7,6 +7,7 @@
 
 #include <fstream>
 #include <sstream>
+#include <string>
 #include <vector>
 
 #include "resource.h"
@@ -152,6 +153,18 @@ void NativeBridge::HandleMethodCall(const flutter::MethodCall<flutter::Encodable
     result->Success(flutter::EncodableValue(ok));
   } else if (m == "stopSound") {
     StopSound();
+    result->Success();
+  } else if (m == "setVolume") {
+    // 0..1000, applies to the sound currently opened through MCI.
+    int64_t volume = 1000;
+    if (const auto* i = std::get_if<int32_t>(args)) volume = *i;
+    else if (const auto* l = std::get_if<int64_t>(args)) volume = *l;
+    if (volume < 0) volume = 0;
+    if (volume > 1000) volume = 1000;
+    if (sound_open_) {
+      std::wstring cmd = std::wstring(L"setaudio ") + kSoundAlias + L" volume to " + std::to_wstring(volume);
+      mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
+    }
     result->Success();
   } else if (m == "notify") {
     Notify(Widen(GetString(args, "title")), Widen(GetString(args, "body")));

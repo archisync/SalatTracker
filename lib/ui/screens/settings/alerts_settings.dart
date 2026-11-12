@@ -55,14 +55,23 @@ class AlertsSettingsPage extends StatelessWidget {
             SettingTile(
               icon: Icons.snooze_rounded,
               title: 'Snooze length',
+              subtitle: 'Minutes until a snoozed alarm rings again',
               trailing: Stepper2(value: s.snoozeMinutes, min: 1, max: 30, signed: false,
                   onChanged: (v) => c.updateSettings((x) => x.copyWith(snoozeMinutes: v))),
             ),
             SettingTile(
               icon: Icons.timer_off_outlined,
               title: 'Stop ringing after',
+              subtitle: 'An unanswered alarm silences itself',
               trailing: Stepper2(value: s.alarmDuration, min: 1, max: 30, signed: false,
                   onChanged: (v) => c.updateSettings((x) => x.copyWith(alarmDuration: v))),
+            ),
+            SwitchTile(
+              icon: Icons.volume_up_outlined,
+              title: 'Gradually increase volume',
+              subtitle: 'Full alarms start quietly and reach full volume in about 30 seconds',
+              value: s.fadeInAlarm,
+              onChanged: (v) => c.updateSettings((x) => x.copyWith(fadeInAlarm: v)),
             ),
             SwitchTile(
               icon: Icons.nights_stay_outlined,
@@ -135,6 +144,18 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
   }
 
   Future<void> _set(AlertConfig a) => AppScope.read(context).updateSettings((s) => s.withAlert(widget.alertKey, a));
+
+  /// File name of a custom sound. A Windows path may contain a literal '%'
+  /// (e.g. "100%.mp3"), which makes [Uri.decodeFull] throw.
+  static String _soundName(String path) {
+    final name = path.split(RegExp(r'[\\/]')).last;
+    if (name.isEmpty) return 'Not chosen yet';
+    try {
+      return Uri.decodeFull(name);
+    } catch (_) {
+      return name;
+    }
+  }
 
   Future<void> _pickCustom(AlertConfig a) async {
     if (Platform.isWindows) {
@@ -211,7 +232,7 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
               SettingTile(
                 icon: Icons.music_note_rounded,
                 title: a.sound == AlertSound.custom ? 'Custom sound' : a.sound.label,
-                subtitle: a.sound == AlertSound.custom ? Uri.decodeFull(a.customSound.split(RegExp(r'[\\/]')).last) : null,
+                subtitle: a.sound == AlertSound.custom ? _soundName(a.customSound) : null,
                 onTap: () async {
                   final snd = await pickOption<AlertSound>(
                     context,

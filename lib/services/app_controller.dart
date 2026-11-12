@@ -112,7 +112,11 @@ class AppController extends ChangeNotifier {
   Timer? _ticker;
   Timer? _scheduleDebounce;
   Timer? _autoStop;
+  Timer? _fadeIn;
+  bool _resyncPending = false;
   List<AlarmEvent> _events = [];
+  // Snoozed alarms live outside [_events] so a reschedule cannot drop them.
+  final List<AlarmEvent> _snoozed = [];
   // Keyed by id + time: ids are positional within the rolling day window.
   final Set<String> _fired = {};
   DateTime? _lastOnlineAttempt;
@@ -174,7 +178,10 @@ class AppController extends ChangeNotifier {
     try {
       final t = _prefs.getString(_kTracker);
       if (t != null) {
-        tracker = {for (final e in (jsonDecode(t) as Map).entries) e.key as String: DayRecord.fromJson(e.value)};
+        tracker = {
+          for (final e in (jsonDecode(t) as Map).entries)
+            if (_isDayKey(e.key)) e.key as String: DayRecord.fromJson(e.value),
+        };
       }
     } catch (_) {}
     try {
@@ -189,6 +196,9 @@ class AppController extends ChangeNotifier {
     if (ls != null) lastSync = DateTime.fromMillisecondsSinceEpoch(ls);
   }
 
+  static final _dayKey = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+  static bool _isDayKey(Object? k) => k is String && _dayKey.hasMatch(k);
+
   static Object? _tryDecode(String? s) {
     if (s == null) return null;
     try {
@@ -198,11 +208,21 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  bool _disposed = false;
+
+  /// Async work (sync, scheduling) may finish after the controller is gone.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     _ticker?.cancel();
     _scheduleDebounce?.cancel();
     _autoStop?.cancel();
+    _fadeIn?.cancel();
     super.dispose();
   }
 
@@ -291,13 +311,18 @@ class AppController extends ChangeNotifier {
         _rebuildDays();
         _scheduleAlarms();
         notifyListeners();
+        // A long-running instance (e.g. in the Windows tray) eventually runs
+        // past the cached months; this is a no-op while they are still cached.
+        unawaited(syncOnline());
       }
     }
     if (Platform.isWindows) _checkWindowsAlarms(now);
-    // Retry online sync every 30 minutes if it previously failed.
+    // Retry online sync every 30 minutes if it previously failed. `force`
+    // clears the failure memo, otherwise the retry would skip every month.
     if (syncError != null &&
+        settings.source == DataSource.api &&
         (_lastOnlineAttempt == null || now.difference(_lastOnlineAttempt!) > const Duration(minutes: 30))) {
-      unawaited(syncOnline());
+      unawaited(syncOnline(force: true));
     }
   }
 
@@ -338,15 +363,28 @@ class AppController extends ChangeNotifier {
 
   Future<void> syncOnline({bool force = false}) async {
     final loc = settings.location;
-    if (loc == null || settings.source != DataSource.api || syncing) return;
+    if (loc == null || settings.source != DataSource.api) {
+      if (syncError != null) {
+        syncError = null;
+        notifyListeners();
+      }
+      return;
+    }
     if (force) repo.clearFailures();
+    if (syncing) {
+      // Settings changed while a download was running: run again afterwards
+      // so the new method/location is not left on offline values.
+      _resyncPending = true;
+      return;
+    }
     syncing = true;
     _lastOnlineAttempt = DateTime.now().toUtc();
     notifyListeners();
     try {
       final from = tzh.today();
-      final changed = await repo.ensureOnline(settings, loc, DateTime(from.year, from.month, from.day - 1), 35);
-      final t = repo.build(settings, loc, tzh, from);
+      final used = settings;
+      final changed = await repo.ensureOnline(used, loc, DateTime(from.year, from.month, from.day - 1), 35);
+      final t = repo.build(used, loc, tzh, from);
       syncError = t.fromApi ? null : 'Could not reach the prayer-times server. Using offline calculation.';
       if (t.fromApi) {
         lastSync = DateTime.now();
@@ -357,10 +395,14 @@ class AppController extends ChangeNotifier {
         _scheduleAlarms();
       }
     } catch (e) {
-      syncError = 'Sync failed: $e';
+      syncError = 'Could not update prayer times. Using offline calculation.';
     } finally {
       syncing = false;
       notifyListeners();
+      if (_resyncPending) {
+        _resyncPending = false;
+        unawaited(syncOnline());
+      }
     }
   }
 
@@ -476,7 +518,8 @@ class AppController extends ChangeNotifier {
     mosques.removeWhere((m) => m.id == id);
     await _saveMosques();
     if (settings.activeMosqueId == id) {
-      await updateSettings((s) => s.copyWith(clearActiveMosque: true, activeMosqueId: mosques.isEmpty ? null : mosques.first.id));
+      final next = mosques.isEmpty ? null : mosques.first.id;
+      await updateSettings((s) => next == null ? s.copyWith(clearActiveMosque: true) : s.copyWith(activeMosqueId: next));
     } else {
       notifyListeners();
     }
@@ -528,6 +571,48 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A prayer can only be marked once its time has begun.
+  bool canMark(DateTime date, Prayer p) {
+    final today = tzh.today();
+    if (date.isAfter(today)) return false;
+    if (date.isBefore(today)) return true;
+    final t = this.today;
+    return t == null || !t[p].isAfter(DateTime.now().toUtc());
+  }
+
+  /// Marks every still-unmarked prayer of [date] that has already begun.
+  Future<int> markAllPrayed(DateTime date, PrayerStatus s) async {
+    var rec = record(date);
+    var n = 0;
+    for (final p in Prayer.fard) {
+      if (rec.status(p) == PrayerStatus.none && canMark(date, p)) {
+        rec = rec.withStatus(p, s);
+        n++;
+      }
+    }
+    if (n == 0) return 0;
+    tracker[TimeFmt.key(date)] = rec;
+    await _saveTracker();
+    notifyListeners();
+    return n;
+  }
+
+  /// The most recent prayer that began at least 20 minutes ago, if it has not
+  /// been marked yet ("Did you pray …?" prompt on the Today screen).
+  ({DateTime date, Prayer prayer})? pendingPrompt(DateTime now) {
+    if (!settings.askAfterPrayer) return null;
+    final t = today, y = yesterday;
+    if (t == null || y == null) return null;
+    final cutoff = now.subtract(const Duration(minutes: 20));
+    for (final p in Prayer.fard.reversed) {
+      if (!t[p].isAfter(cutoff)) {
+        return record(t.date).status(p) == PrayerStatus.none ? (date: t.date, prayer: p) : null;
+      }
+    }
+    // Before today's Fajr: last night's Isha.
+    return record(y.date).status(Prayer.isha) == PrayerStatus.none ? (date: y.date, prayer: Prayer.isha) : null;
+  }
+
   Future<void> toggleExtra(DateTime date, ExtraDeed e) async {
     tracker[TimeFmt.key(date)] = record(date).toggleExtra(e);
     await _saveTracker();
@@ -566,7 +651,9 @@ class AppController extends ChangeNotifier {
     var best = 0, run = 0;
     DateTime? prev;
     for (final k in keys) {
-      final d = DateTime.parse(k);
+      // UTC dates: consecutive local midnights are 23/25 h apart on DST days.
+      final d = DateTime.tryParse('${k}T00:00:00Z');
+      if (d == null) continue;
       if (tracker[k]!.prayedCount == 5) {
         run = (prev != null && d.difference(prev).inDays == 1) ? run + 1 : 1;
         prev = d;
@@ -605,6 +692,7 @@ class AppController extends ChangeNotifier {
     if (loc == null) {
       _events = [];
       await AndroidBridge.cancelAll();
+      notifyListeners();
       return;
     }
     final start = tzh.today();
@@ -620,12 +708,15 @@ class AppController extends ChangeNotifier {
           'duration': settings.alarmDuration,
           'persistent': settings.persistentNotification,
           'alarmClock': settings.alarmClockMode,
+          'fadeIn': settings.fadeInAlarm,
           'h24': settings.use24h,
         },
       });
     } else if (Platform.isWindows) {
       _updateTray();
     }
+    // Lets the "Coming up" list refresh once the new plan is in place.
+    notifyListeners();
   }
 
   void _updateTray() {
@@ -639,8 +730,9 @@ class AppController extends ChangeNotifier {
 
   void _checkWindowsAlarms(DateTime now) {
     if (++_trayCounter % 30 == 0) _updateTray();
-    for (final e in _events) {
-      if (e.at.isAfter(now)) break;
+    _snoozed.removeWhere((e) => now.difference(e.at) > const Duration(minutes: 5));
+    final due = [..._events.takeWhile((e) => !e.at.isAfter(now)), ..._snoozed.where((e) => !e.at.isAfter(now))];
+    for (final e in due) {
       final key = '${e.id}@${e.at.millisecondsSinceEpoch}';
       if (!_fired.add(key)) continue;
       if (_fired.length > 500) _fired.remove(_fired.first);
@@ -674,7 +766,20 @@ class AppController extends ChangeNotifier {
     if (e.style == AlertStyle.alarm) {
       ringing.value = e;
       await WindowsBridge.bringToFront(topmost: settings.popupOnTop);
-      if (sound.isNotEmpty) await WindowsBridge.playSound(sound, loop: true);
+      _fadeIn?.cancel();
+      if (sound.isNotEmpty) {
+        await WindowsBridge.playSound(sound, loop: true);
+        if (settings.fadeInAlarm && sound != 'system') {
+          // Start quietly and reach full volume after about 30 seconds.
+          await WindowsBridge.setVolume(150);
+          var step = 0;
+          _fadeIn = Timer.periodic(const Duration(seconds: 3), (t) {
+            step++;
+            unawaited(WindowsBridge.setVolume((150 + step * 85).clamp(0, 1000)));
+            if (step >= 10) t.cancel();
+          });
+        }
+      }
       _autoStop?.cancel();
       _autoStop = Timer(Duration(minutes: settings.alarmDuration.clamp(1, 30)), () => stopAlarm());
       _updateTray();
@@ -685,6 +790,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> stopAlarm() async {
     _autoStop?.cancel();
+    _fadeIn?.cancel();
     ringing.value = null;
     await WindowsBridge.stopSound();
     await WindowsBridge.setAlwaysOnTop(false);
@@ -708,7 +814,8 @@ class AppController extends ChangeNotifier {
       heading: e.heading,
       timeLabel: e.timeLabel,
     );
-    _events = [..._events, snoozed]..sort((a, b) => a.at.compareTo(b.at));
+    _snoozed.add(snoozed);
+    notifyListeners();
   }
 
   void _onTrayAction(String action) {
@@ -739,7 +846,10 @@ class AppController extends ChangeNotifier {
     await fireAlarm(e);
   }
 
-  List<AlarmEvent> get upcomingEvents => _events.where((e) => e.at.isAfter(DateTime.now().toUtc())).toList();
+  List<AlarmEvent> get upcomingEvents {
+    final now = DateTime.now().toUtc();
+    return [..._events, ..._snoozed].where((e) => e.at.isAfter(now)).toList()..sort((a, b) => a.at.compareTo(b.at));
+  }
 
   // -------------------------------------------------------------------------
   // Backup & restore
@@ -773,14 +883,14 @@ class AppController extends ChangeNotifier {
     final newTracker = <String, DayRecord>{};
     if (j['tracker'] is Map) {
       for (final e in (j['tracker'] as Map).entries) {
-        newTracker[e.key as String] = DayRecord.fromJson(e.value);
+        if (_isDayKey(e.key)) newTracker[e.key as String] = DayRecord.fromJson(e.value);
       }
     }
     final newQada = <Prayer, int>{};
     if (j['qada'] is Map) {
       for (final p in Prayer.fard) {
         final v = (j['qada'] as Map)[p.name];
-        if (v is num) newQada[p] = v.toInt();
+        if (v is num) newQada[p] = v.toInt().clamp(0, 100000);
       }
     }
     mosques = newMosques;
@@ -820,6 +930,9 @@ class AppController extends ChangeNotifier {
     tracker = {};
     qada = {};
     tasbih = const TasbihState();
+    syncError = null;
+    lastSync = null;
+    _snoozed.clear();
     await repo.clearCache();
     _rebuildDays();
     _scheduleAlarms(immediate: true);
