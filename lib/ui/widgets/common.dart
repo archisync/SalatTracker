@@ -198,7 +198,13 @@ class SwitchTile extends StatelessWidget {
       );
 }
 
-/// − value + stepper used for minute adjustments.
+/// Space to leave below the last item of a scrolling page so it clears the
+/// shell's navigation bar (the page extends behind it) and the system
+/// navigation area, whatever their height on this device.
+double scrollBottomPadding(BuildContext context, [double extra = 24]) => MediaQuery.paddingOf(context).bottom + extra;
+
+/// − value + stepper used for minute adjustments. The buttons move one
+/// [step] at a time; tapping the value lets the user type it.
 class Stepper2 extends StatelessWidget {
   const Stepper2({super.key, required this.value, required this.onChanged, this.min = -60, this.max = 60, this.suffix = 'min', this.step = 1, this.signed = true});
   final int value;
@@ -208,6 +214,14 @@ class Stepper2 extends StatelessWidget {
   final int step;
   final String suffix;
   final bool signed;
+
+  Future<void> _type(BuildContext context) async {
+    final v = await showDialog<int>(
+      context: context,
+      builder: (_) => _NumberDialog(value: value, min: min, max: max, suffix: suffix),
+    );
+    if (v != null && v != value) onChanged(v);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -221,9 +235,30 @@ class Stepper2 extends StatelessWidget {
           icon: const Icon(Icons.remove_rounded, size: 18),
           onPressed: value - step < min ? null : () => onChanged(value - step),
         ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 58),
-          child: Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
+        Tooltip(
+          message: 'Tap to type a value',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _type(context),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 58, minHeight: 36),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    decoration: TextDecoration.underline,
+                    decorationStyle: TextDecorationStyle.dotted,
+                    decorationColor: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
         IconButton(
           visualDensity: VisualDensity.compact,
@@ -231,6 +266,75 @@ class Stepper2 extends StatelessWidget {
           onPressed: value + step > max ? null : () => onChanged(value + step),
         ),
       ]),
+    );
+  }
+}
+
+/// Asks for a whole number between [min] and [max].
+class _NumberDialog extends StatefulWidget {
+  const _NumberDialog({required this.value, required this.min, required this.max, required this.suffix});
+  final int value;
+  final int min;
+  final int max;
+  final String suffix;
+
+  @override
+  State<_NumberDialog> createState() => _NumberDialogState();
+}
+
+class _NumberDialogState extends State<_NumberDialog> {
+  late final TextEditingController _text = TextEditingController(text: '${widget.value}');
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  String get _range => '${widget.min} – ${widget.max}${widget.suffix.isEmpty ? '' : ' ${widget.suffix}'}';
+
+  void _submit() {
+    final v = int.tryParse(_text.text.trim());
+    if (v == null || v < widget.min || v > widget.max) {
+      setState(() => _error = 'Enter a number from $_range');
+      return;
+    }
+    Navigator.pop(context, v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final negative = widget.min < 0;
+    // As many digits as the largest allowed value has.
+    final maxDigits = '${widget.max.abs()}'.length > '${widget.min.abs()}'.length ? '${widget.max.abs()}'.length : '${widget.min.abs()}'.length;
+    return AlertDialog(
+      title: const Text('Enter a value'),
+      content: TextField(
+        controller: _text,
+        autofocus: true,
+        keyboardType: TextInputType.numberWithOptions(signed: negative),
+        textInputAction: TextInputAction.done,
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp('^${negative ? '-?' : ''}\\d{0,$maxDigits}')),
+        ],
+        decoration: InputDecoration(
+          suffixText: widget.suffix.isEmpty ? null : widget.suffix,
+          helperText: 'Allowed: $_range',
+          errorText: _error,
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: const Text('Set')),
+      ],
     );
   }
 }

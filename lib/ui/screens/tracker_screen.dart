@@ -55,7 +55,7 @@ class _TrackerScreenState extends State<TrackerScreen> {
         const SizedBox(width: 4),
       ]),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+        padding: EdgeInsets.fromLTRB(16, 0, 16, scrollBottomPadding(context)),
         children: [
           _WeekStrip(selected: sel, today: today, onSelect: (d) => setState(() => _selected = d == today ? null : d)),
           const SizedBox(height: 12),

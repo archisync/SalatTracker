@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../core/prayer_models.dart';
 import '../../data/models.dart';
 import '../widgets/common.dart';
+import '../widgets/mosque_choice.dart';
 
 const mosqueColors = [
   Color(0xFF0EA5E9),
@@ -23,10 +24,14 @@ class MosquesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppScope.of(context);
     final cs = Theme.of(context).colorScheme;
+    // Inside the shell this page extends behind the bottom navigation bar;
+    // the bar's real height (it grows with the system navigation area) is
+    // reported as bottom padding, so lift the button by exactly that much.
+    final barHeight = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       appBar: AppBar(title: const Text('My mosques')),
       floatingActionButton: Padding(
-        padding: const EdgeInsets.only(bottom: 80),
+        padding: EdgeInsets.only(bottom: barHeight),
         child: FloatingActionButton.extended(
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MosqueEditor())),
           icon: const Icon(Icons.add_rounded),
@@ -36,14 +41,15 @@ class MosquesScreen extends StatelessWidget {
       body: c.mosques.isEmpty
           ? Center(
               child: Padding(
-                padding: const EdgeInsets.all(32),
+                padding: EdgeInsets.fromLTRB(32, 32, 32, 32 + barHeight + 72),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.mosque_rounded, size: 72, color: cs.primary.withValues(alpha: 0.5)),
                   const SizedBox(height: 16),
                   Text('Add the mosques you pray at', style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
                   const SizedBox(height: 8),
                   Text(
-                    'Save iqamah (jama\'ah) times for Mosque 1, Mosque 2, Mosque 3… and get reminded before the congregation starts.',
+                    'Save iqamah (jama\'ah) times for Mosque 1, Mosque 2, Mosque 3…, choose which one you attend for each prayer '
+                    'or for a particular day, and get reminded before the congregation starts.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: cs.onSurfaceVariant),
                   ),
@@ -51,7 +57,9 @@ class MosquesScreen extends StatelessWidget {
               ),
             )
           : ReorderableListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 180),
+              // Room for the floating button below the last card.
+              padding: EdgeInsets.fromLTRB(16, 0, 16, barHeight + 96),
+              header: const _PlanCard(),
               itemCount: c.mosques.length,
               onReorderItem: c.reorderMosques,
               itemBuilder: (context, i) {
@@ -63,6 +71,135 @@ class MosquesScreen extends StatelessWidget {
                 );
               },
             ),
+    );
+  }
+}
+
+/// "Where you pray": the usual mosque for each prayer, and one-off choices
+/// for a particular date.
+class _PlanCard extends StatefulWidget {
+  const _PlanCard();
+  @override
+  State<_PlanCard> createState() => _PlanCardState();
+}
+
+class _PlanCardState extends State<_PlanCard> {
+  /// The date being planned; null edits the usual (every-day) choices.
+  DateTime? _date;
+
+  Future<void> _pickDate(DateTime today, DateTime? current) async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: current ?? today,
+      firstDate: today,
+      lastDate: DateTime(today.year + 1, today.month, today.day),
+      helpText: 'Plan a day',
+    );
+    if (d != null && mounted) setState(() => _date = DateTime(d.year, d.month, d.day));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final h24 = c.settings.use24h;
+    final today = c.tzh.today();
+    final tomorrow = DateTime(today.year, today.month, today.day + 1);
+    // A planned date that has passed falls back to the usual plan.
+    final date = _date != null && _date!.isBefore(today) ? null : _date;
+    final dayKey = date == null ? null : TimeFmt.key(date);
+    final day = date == null ? null : c.dayFor(date);
+    final overrides = dayKey == null ? null : c.settings.dayMosques[dayKey];
+    // Label of the date chip when a date other than today/tomorrow is planned.
+    final otherDate = date != null && date != today && date != tomorrow ? TimeFmt.dateShort(date) : null;
+
+    Widget chip(String label, bool selected, VoidCallback onTap, {IconData? icon}) => ChoiceChip(
+          avatar: icon == null ? null : Icon(icon, size: 16),
+          label: Text(label),
+          selected: selected,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          onSelected: (_) => onTap(),
+        );
+
+    Widget row(Prayer p) {
+      final dayChoice = overrides?[p];
+      final label = dayChoice != null ? mosqueChoiceLabel(c, dayChoice) : usualMosqueLabel(c, p);
+      final changed = date == null ? c.settings.prayerMosques.containsKey(p) : dayChoice != null;
+      final at = day == null ? null : c.jamaahFor(day, p)?.at;
+      return InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => showMosqueChoiceSheet(context, prayer: p, date: date),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+          child: Row(children: [
+            Icon(p.icon, size: 18, color: cs.primary),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 76,
+              child: Text(p.labelOn(date ?? DateTime(2000, 1, 3)),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: changed ? cs.primary : cs.onSurfaceVariant,
+                  fontWeight: changed ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+            if (at != null) ...[
+              const SizedBox(width: 8),
+              Text(TimeFmt.hm(c.tzh.local(at), h24: h24),
+                  style: const TextStyle(fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()])),
+            ],
+            Icon(Icons.chevron_right_rounded, size: 20, color: cs.onSurfaceVariant),
+          ]),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.route_rounded, size: 18, color: cs.primary),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Where you pray', style: Theme.of(context).textTheme.titleMedium)),
+            if (date != null)
+              TextButton(
+                onPressed: () => showMosqueChoiceSheet(context, date: date),
+                child: const Text('Whole day…'),
+              )
+            else if (c.settings.prayerMosques.isNotEmpty)
+              TextButton(
+                onPressed: () => c.setMosqueChoice(),
+                child: const Text('Reset'),
+              ),
+          ]),
+          const SizedBox(height: 4),
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            chip('Every day', date == null, () => setState(() => _date = null)),
+            chip('Today', date == today, () => setState(() => _date = today)),
+            chip('Tomorrow', date == tomorrow, () => setState(() => _date = tomorrow)),
+            chip(otherDate ?? 'Pick a date', otherDate != null, () => _pickDate(today, date), icon: Icons.event_rounded),
+          ]),
+          const SizedBox(height: 6),
+          for (final p in Prayer.fard) row(p),
+          const SizedBox(height: 4),
+          Text(
+            date == null
+                ? 'Tap a prayer to pray it at another mosque every day. The default mosque is used for the rest.'
+                : 'Changes apply to ${TimeFmt.dateShort(date)} only — your usual plan stays as it is.',
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -84,6 +221,12 @@ class _MosqueCard extends StatelessWidget {
       final km = Geolocator.distanceBetween(loc.latitude, loc.longitude, mosque.latitude!, mosque.longitude!) / 1000;
       distance = km < 1 ? '${(km * 1000).round()} m' : '${km.toStringAsFixed(1)} km';
     }
+    // The prayers planned at this mosque today.
+    final here = <Prayer>{
+      if (day != null)
+        for (final p in Prayer.fard)
+          if (c.jamaahFor(day, p)?.mosque?.id == mosque.id) p,
+    };
     return AppCard(
       padding: const EdgeInsets.all(16),
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MosqueEditor(mosque: mosque))),
@@ -106,9 +249,9 @@ class _MosqueCard extends StatelessWidget {
             ]),
           ),
           if (active)
-            const Pill(label: 'ACTIVE', icon: Icons.check_rounded)
+            const Pill(label: 'DEFAULT', icon: Icons.star_rounded)
           else
-            TextButton(onPressed: () => c.setActiveMosque(mosque.id), child: const Text('Set active')),
+            TextButton(onPressed: () => c.setActiveMosque(mosque.id), child: const Text('Set as default')),
         ]),
         if (day != null) ...[
           const SizedBox(height: 14),
@@ -116,15 +259,31 @@ class _MosqueCard extends StatelessWidget {
             for (final p in Prayer.fard)
               Expanded(
                 child: Column(children: [
-                  Text(p.labelOn(day.date), style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+                  Text(p.labelOn(day.date),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: here.contains(p) ? cs.primary : cs.onSurfaceVariant)),
                   const SizedBox(height: 2),
                   Text(
                     TimeFmt.hmShort(c.tzh.local(c.iqamahFor(day, p, mosque)!), h24: c.settings.use24h),
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: here.contains(p) ? cs.primary : null,
+                    ),
                   ),
                 ]),
               ),
           ]),
+          const SizedBox(height: 10),
+          Text(
+            here.isEmpty
+                ? 'Not planned for any prayer today'
+                : here.length == Prayer.fard.length
+                    ? 'Planned for every prayer today'
+                    : 'Planned today for ${here.map((p) => p.labelOn(day.date)).join(', ')}',
+            style: TextStyle(fontSize: 12, color: here.isEmpty ? cs.onSurfaceVariant : cs.primary),
+          ),
         ],
         if (mosque.jumuah.isNotEmpty) ...[
           const SizedBox(height: 10),

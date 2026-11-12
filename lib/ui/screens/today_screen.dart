@@ -4,9 +4,11 @@ import '../../core/prayer_models.dart';
 import '../../data/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/mosque_choice.dart';
 import '../widgets/sky_hero.dart';
 import '../widgets/sun_arc.dart';
 import 'calendar_screen.dart';
+import 'mosques_screen.dart';
 import 'settings/alerts_settings.dart';
 import 'settings/location_settings.dart';
 
@@ -46,7 +48,8 @@ class TodayScreen extends StatelessWidget {
                       ),
                     _OccasionBanner(day: day),
                     const _PrayedPrompt(),
-                    if (day.hijri.isRamadan || c.settings.alert(AlertKey.suhoor).enabled && !c.settings.suhoorOnlyRamadan)
+                    // Sehri & Iftar lead the page in Ramadan and follow the prayers otherwise.
+                    if (c.settings.showFasting && day.hijri.isRamadan)
                       Padding(padding: const EdgeInsets.only(top: 12), child: _FastingCard(day: day)),
                     SectionHeader(
                       day.isFriday ? "Today's prayers · Jumu'ah" : "Today's prayers",
@@ -57,10 +60,14 @@ class TodayScreen extends StatelessWidget {
                       ),
                     ),
                     _PrayerList(day: day),
-                    if (c.settings.showSunPath) ...[
-                      const SizedBox(height: 14),
-                      const SunArcCard(),
+                    if (c.settings.showFasting && !day.hijri.isRamadan) ...[
+                      const SizedBox(height: 6),
+                      _FastingCard(day: day),
                     ],
+                    // Sunrise and sunset are not prayer times, so they live
+                    // here rather than in the list above.
+                    const SizedBox(height: 14),
+                    SunArcCard(showArc: c.settings.showSunPath, trailing: const _SunriseAlertButton()),
                     if (c.settings.showProhibited) ...[
                       const SectionHeader('Prohibited prayer times', icon: Icons.do_not_disturb_on_outlined),
                       _ForbiddenCard(day: day),
@@ -71,7 +78,7 @@ class TodayScreen extends StatelessWidget {
                     ],
                     const SizedBox(height: 14),
                     _SourceFooter(day: day),
-                    const SizedBox(height: 110),
+                    SizedBox(height: scrollBottomPadding(context)),
                   ]),
                 ),
               ] else
@@ -201,6 +208,8 @@ class _PrayedPrompt extends StatelessWidget {
   }
 }
 
+/// Sehri (end of suhoor) and Iftar, taken from the same source as the prayer
+/// times: Iftar is Maghrib, Sehri ends the configured margin before Fajr.
 class _FastingCard extends StatelessWidget {
   const _FastingCard({required this.day});
   final PrayerDay day;
@@ -208,26 +217,70 @@ class _FastingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppScope.of(context);
     final h24 = c.settings.use24h;
-    Widget col(String t, DateTime at, IconData i) => Expanded(
+    final margin = c.settings.imsakMinutes;
+    Widget col(String t, DateTime at, IconData i, String note) => Expanded(
           child: Column(children: [
             Icon(i, color: Colors.white, size: 22),
             const SizedBox(height: 4),
-            Text(t, style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
+            Text(t, textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
             Text(TimeFmt.hm(c.tzh.local(at), h24: h24),
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 18)),
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w600, fontSize: 18, fontFeatures: [FontFeature.tabularFigures()])),
+            Text(note, textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11)),
           ]),
         );
-    return AppCard(
-      gradient: const LinearGradient(colors: [Color(0xFF3949AB), Color(0xFF1E88E5)]),
-      child: Column(children: [
-        Text(day.hijri.isRamadan ? 'Ramadan ${day.hijri.day} · Fasting' : 'Fasting times',
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 12),
-        Row(children: [
-          col('Suhoor ends (Imsak)', day.imsak, Icons.free_breakfast_rounded),
-          col('Iftar (Maghrib)', day[Prayer.maghrib], Icons.restaurant_rounded),
-        ]),
-      ]),
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: c.clock,
+      builder: (context, now, _) {
+        final iftar = day[Prayer.maghrib];
+        // After Iftar the next Sehri is tomorrow's.
+        final nextDay = !now.isBefore(iftar) && c.tomorrow != null ? c.tomorrow! : day;
+        final sehri = nextDay.imsak;
+        final String next;
+        if (now.isBefore(sehri)) {
+          next = 'Sehri ends in ${TimeFmt.countdown(sehri.difference(now), seconds: false)}';
+        } else if (now.isBefore(iftar)) {
+          next = 'Iftar in ${TimeFmt.countdown(iftar.difference(now), seconds: false)}';
+        } else {
+          next = 'Iftar time has begun';
+        }
+        return AppCard(
+          gradient: const LinearGradient(colors: [Color(0xFF3949AB), Color(0xFF1E88E5)]),
+          child: Column(children: [
+            Row(children: [
+              Expanded(
+                child: Text(day.hijri.isRamadan ? 'Ramadan ${day.hijri.day} · Sehri & Iftar' : 'Sehri & Iftar',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              ),
+              Text(next, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12.5)),
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
+              col(identical(nextDay, day) ? 'Sehri ends' : 'Sehri ends (tomorrow)', sehri, Icons.free_breakfast_rounded,
+                  margin == 0 ? 'At Fajr' : '$margin min before Fajr'),
+              col('Iftar', iftar, Icons.restaurant_rounded, 'At Maghrib'),
+            ]),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// Bell in the sun card: the "Fajr is ending" / sunrise alert.
+class _SunriseAlertButton extends StatelessWidget {
+  const _SunriseAlertButton();
+  @override
+  Widget build(BuildContext context) {
+    final c = AppScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final alert = c.settings.alert(AlertKey.sunrise);
+    return IconButton(
+      visualDensity: VisualDensity.compact,
+      tooltip: 'Sunrise alert: ${alert.style.label}',
+      icon: Icon(alert.style.icon, size: 20, color: alert.enabled ? cs.primary : cs.onSurfaceVariant),
+      onPressed: () =>
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const AlertDetailPage(alertKey: AlertKey.sunrise))),
     );
   }
 }
@@ -244,7 +297,7 @@ class _PrayerList extends StatelessWidget {
       builder: (context, now, _) {
         final m = c.momentAt(now);
         return Column(children: [
-          for (final p in Prayer.values)
+          for (final p in Prayer.fard)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: _PrayerTile(
@@ -269,22 +322,18 @@ class _PrayerTile extends StatelessWidget {
   final bool isNext;
   final bool passed;
 
-  AlertKey get _key => switch (prayer) {
-        Prayer.fajr => AlertKey.fajr,
-        Prayer.sunrise => AlertKey.sunrise,
-        Prayer.dhuhr => AlertKey.dhuhr,
-        Prayer.asr => AlertKey.asr,
-        Prayer.maghrib => AlertKey.maghrib,
-        Prayer.isha => AlertKey.isha,
-      };
+  AlertKey get _key => AlertKey.forPrayer(prayer);
 
   @override
   Widget build(BuildContext context) {
     final c = AppScope.of(context);
     final cs = Theme.of(context).colorScheme;
     final h24 = c.settings.use24h;
-    final iq = c.iqamahFor(day, prayer);
+    String f(DateTime t) => TimeFmt.hm(c.tzh.local(t), h24: h24);
+    final jamaah = c.jamaahFor(day, prayer);
     final alert = c.settings.alert(_key);
+    // Every alert for this prayer that does not ring at the adhan itself.
+    final reminders = c.alertTimesFor(day, prayer)?.remindersExcept(day[prayer]) ?? const <DateTime>[];
     final status = c.record(day.date).status(prayer);
     final highlight = isCurrent || isNext;
     final fg = isCurrent ? Colors.white : cs.onSurface;
@@ -294,7 +343,7 @@ class _PrayerTile extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
       gradient: isCurrent ? LinearGradient(colors: Sky.brand(c.settings.palette).reversed.toList()) : null,
       color: isNext ? cs.primaryContainer.withValues(alpha: 0.45) : null,
-      onTap: prayer.isFard ? () => showStatusSheet(context, day.date, prayer) : null,
+      onTap: () => showStatusSheet(context, day.date, prayer, day: day),
       child: Opacity(
         opacity: passed && !highlight ? 0.72 : 1,
         child: Row(children: [
@@ -323,14 +372,15 @@ class _PrayerTile extends StatelessWidget {
                 if (isCurrent) ...[const SizedBox(width: 8), const Pill(label: 'NOW', onDark: true)],
                 if (isNext && !isCurrent) ...[const SizedBox(width: 8), const Pill(label: 'NEXT')],
               ]),
-              if (iq != null)
-                Text('Iqamah ${TimeFmt.hm(c.tzh.local(iq), h24: h24)} · ${c.activeMosque!.name}',
-                    overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: sub))
-              else if (prayer == Prayer.sunrise)
-                Text('End of Fajr time', style: TextStyle(fontSize: 12, color: sub)),
+              if (jamaah != null)
+                Text('Iqamah ${f(jamaah.at)} · ${jamaah.place}${jamaah.dayOnly ? ' · today only' : ''}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: sub)),
+              if (reminders.isNotEmpty)
+                Text('Reminder at ${reminders.map(f).join(' · ')}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: sub)),
             ]),
           ),
-          Text(TimeFmt.hm(c.tzh.local(day[prayer]), h24: h24),
+          Text(f(day[prayer]),
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: fg, fontFeatures: const [FontFeature.tabularFigures()])),
           IconButton(
             tooltip: 'Alert: ${alert.style.label}',
@@ -343,10 +393,7 @@ class _PrayerTile extends StatelessWidget {
             },
             onLongPress: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AlertDetailPage(alertKey: _key))),
           ),
-          if (prayer.isFard)
-            Icon(status.icon, size: 22, color: isCurrent && status == PrayerStatus.none ? Colors.white70 : status.color)
-          else
-            const SizedBox(width: 22),
+          Icon(status.icon, size: 22, color: isCurrent && status == PrayerStatus.none ? Colors.white70 : status.color),
           const SizedBox(width: 6),
         ]),
       ),
@@ -425,7 +472,7 @@ class _ExtraTimesCard extends StatelessWidget {
     final h24 = c.settings.use24h;
     String f(DateTime t) => TimeFmt.hm(c.tzh.local(t), h24: h24);
     final items = <(IconData, String, String, String)>[
-      (Icons.free_breakfast_rounded, 'Imsak', f(day.imsak), '${c.settings.imsakMinutes} min before Fajr'),
+      (Icons.free_breakfast_rounded, 'Imsak (Sehri ends)', f(day.imsak), '${c.settings.imsakMinutes} min before Fajr'),
       (Icons.light_mode_rounded, 'Ishraq / Duha begins', f(day.ishraq), 'After the sunrise prohibition'),
       (Icons.wb_sunny_outlined, 'Best time for Duha', f(day.duhaBest), 'A quarter of the day has passed'),
       (Icons.timelapse_rounded, 'Duha ends', f(day.duhaEnd), 'Before zawal'),
@@ -466,38 +513,95 @@ class _SourceFooter extends StatelessWidget {
   }
 }
 
+enum _PrayerAction { mosque, alert }
+
 /// Bottom sheet for marking a prayer's status (shared with the tracker).
-Future<void> showStatusSheet(BuildContext context, DateTime date, Prayer p) async {
+///
+/// With [day] (the Today screen) it also shows where the prayer is planned
+/// and when its alerts ring, with shortcuts to change the mosque for that
+/// day and to open the alert settings.
+Future<void> showStatusSheet(BuildContext context, DateTime date, Prayer p, {PrayerDay? day}) async {
   final c = AppScope.read(context);
-  if (!c.canMark(date, p)) {
+  final canMark = c.canMark(date, p);
+  if (!canMark && day == null) {
     toast(context, "${p.labelOn(date)} hasn't started yet");
     return;
   }
   final current = c.record(date).status(p);
-  final r = await showModalBottomSheet<PrayerStatus>(
+  final h24 = c.settings.use24h;
+  String f(DateTime t) => TimeFmt.hm(c.tzh.local(t), h24: h24);
+  final jamaah = day == null ? null : c.jamaahFor(day, p);
+  final alert = c.settings.alert(AlertKey.forPrayer(p));
+  final times = day == null ? null : c.alertTimesFor(day, p);
+  final earlyAt = times?.early;
+  final iqamahReminderAt = times?.beforeIqamah;
+
+  final r = await showModalBottomSheet<Object>(
     context: context,
     isScrollControlled: true,
-    builder: (ctx) => SafeArea(
-      // Scrollable: six options do not fit on short screens or large fonts.
-      child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('${p.labelOn(date)} · ${TimeFmt.dateShort(date)}', style: Theme.of(ctx).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          for (final s in PrayerStatus.values)
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Icon(s.icon, color: s.color),
-              title: Text(s == PrayerStatus.none ? 'Clear' : s.label),
-              trailing: s == current ? const Icon(Icons.check_rounded) : null,
-              onTap: () => Navigator.pop(ctx, s),
-            ),
-          const SizedBox(height: 8),
-        ]),
-      ),
-    ),
+    builder: (ctx) {
+      final cs = Theme.of(ctx).colorScheme;
+      return SafeArea(
+        // Scrollable: the options do not fit on short screens or large fonts.
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('${p.labelOn(date)} · ${TimeFmt.dateShort(date)}', style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            if (day != null) ...[
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                leading: Icon(Icons.mosque_outlined, color: cs.primary),
+                title: Text(jamaah == null ? 'No mosque for this prayer' : 'Iqamah ${f(jamaah.at)} · ${jamaah.place}'),
+                subtitle: Text(c.mosques.isEmpty ? 'Add a mosque to see iqamah times' : 'Change the mosque for this day'),
+                trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                onTap: () => Navigator.pop(ctx, _PrayerAction.mosque),
+              ),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                leading: Icon(alert.style.icon, color: alert.enabled ? cs.primary : cs.onSurfaceVariant),
+                title: Text(times == null ? 'Alert off' : '${alert.style.label} at ${f(times.main)}'),
+                subtitle: Text([
+                  if (earlyAt != null) 'Reminder at ${f(earlyAt)}',
+                  if (iqamahReminderAt != null) 'Iqamah reminder at ${f(iqamahReminderAt)}',
+                  'Sound, timing and message',
+                ].join(' · ')),
+                trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                onTap: () => Navigator.pop(ctx, _PrayerAction.alert),
+              ),
+              const Divider(height: 16, indent: 24, endIndent: 24),
+            ],
+            if (canMark) ...[
+              for (final s in PrayerStatus.values)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                  leading: Icon(s.icon, color: s.color),
+                  title: Text(s == PrayerStatus.none ? 'Clear' : s.label),
+                  trailing: s == current ? const Icon(Icons.check_rounded) : null,
+                  onTap: () => Navigator.pop(ctx, s),
+                ),
+            ] else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+                child: Text('You can mark ${p.labelOn(date)} once its time has begun.',
+                    textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
+              ),
+            const SizedBox(height: 8),
+          ]),
+        ),
+      );
+    },
   );
-  if (r != null && context.mounted) {
+  if (r == null || !context.mounted) return;
+  if (r is PrayerStatus) {
     haptic(context, true);
     await c.setStatus(date, p, r);
+  } else if (r == _PrayerAction.mosque) {
+    if (c.mosques.isEmpty) {
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const MosqueEditor()));
+    } else {
+      await showMosqueChoiceSheet(context, prayer: p, date: date);
+    }
+  } else if (r == _PrayerAction.alert) {
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => AlertDetailPage(alertKey: AlertKey.forPrayer(p))));
   }
 }

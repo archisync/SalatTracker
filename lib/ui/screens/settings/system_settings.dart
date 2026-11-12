@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -26,19 +27,43 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> with WidgetsBin
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    for (final t in _rechecks) {
+      t.cancel();
+    }
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) _recheck();
+  }
+
+  final List<Timer> _rechecks = [];
+
+  /// Checks now and again shortly after: some phones report a newly granted
+  /// permission a moment after returning from their settings screen.
+  void _recheck() {
+    _refresh();
+    for (final t in _rechecks) {
+      t.cancel();
+    }
+    _rechecks.clear();
+    if (!Platform.isAndroid) return;
+    _rechecks.addAll([
+      for (final ms in const [400, 1200, 3000]) Timer(Duration(milliseconds: ms), _refresh),
+    ]);
   }
 
   Future<void> _refresh() async {
     if (Platform.isAndroid) {
+      final before = _perms;
       final p = await AndroidBridge.permissions();
-      if (mounted) setState(() => _perms = p);
-      if (mounted) await AppScope.read(context).rescheduleNow();
+      if (!mounted) return;
+      setState(() => _perms = p);
+      // Only a changed permission needs the alarms to be planned again.
+      if (p.notifications != before.notifications || p.exactAlarms != before.exactAlarms || p.fullScreen != before.fullScreen) {
+        await AppScope.read(context).rescheduleNow();
+      }
     } else if (Platform.isWindows) {
       final v = await WindowsBridge.isLaunchAtStartup();
       if (mounted) setState(() => _startupActive = v);
@@ -81,7 +106,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> with WidgetsBin
             trailing: _status(_perms.notifications, 'Allow', () async {
               final ok = await AndroidBridge.requestNotifications();
               if (!ok) await AndroidBridge.openNotificationSettings();
-              _refresh();
+              if (mounted) _recheck();
             }),
           ),
           SettingTile(

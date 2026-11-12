@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -147,18 +148,57 @@ class _Permissions extends StatefulWidget {
   State<_Permissions> createState() => _PermissionsState();
 }
 
-class _PermissionsState extends State<_Permissions> {
+class _PermissionsState extends State<_Permissions> with WidgetsBindingObserver {
   AndroidPermissions _p = const AndroidPermissions(notifications: false, batteryUnrestricted: false);
+  final List<Timer> _rechecks = [];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    for (final t in _rechecks) {
+      t.cancel();
+    }
+    super.dispose();
+  }
+
+  /// Most of these permissions are granted on a system screen or dialog, so
+  /// the answer is only known once the user is back in the app.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _recheck();
+  }
+
   Future<void> _refresh() async {
+    final before = _p;
     final p = await AndroidBridge.permissions();
-    if (mounted) setState(() => _p = p);
+    if (!mounted) return;
+    setState(() => _p = p);
+    // A newly granted permission (exact alarms, notifications) changes how
+    // alarms can be scheduled.
+    if (p.notifications != before.notifications || p.exactAlarms != before.exactAlarms) {
+      unawaited(AppScope.read(context).rescheduleNow());
+    }
+  }
+
+  /// Checks now and again shortly after: some phones report the new state a
+  /// moment after returning from their settings screen.
+  void _recheck() {
+    _refresh();
+    for (final t in _rechecks) {
+      t.cancel();
+    }
+    _rechecks
+      ..clear()
+      ..addAll([
+        for (final ms in const [400, 1200, 3000]) Timer(Duration(milliseconds: ms), _refresh),
+      ]);
   }
 
   Widget _row(IconData icon, String title, String sub, bool ok, Future<void> Function() fix) => ListTile(
@@ -170,8 +210,7 @@ class _PermissionsState extends State<_Permissions> {
             : FilledButton.tonal(
                 onPressed: () async {
                   await fix();
-                  await Future<void>.delayed(const Duration(milliseconds: 600));
-                  _refresh();
+                  if (mounted) _recheck();
                 },
                 child: const Text('Allow'),
               ),
@@ -182,8 +221,11 @@ class _PermissionsState extends State<_Permissions> {
         title: 'Never miss a prayer',
         subtitle: 'Allow these so alarms ring on time, even when the phone is asleep.',
         child: ListView(padding: const EdgeInsets.symmetric(horizontal: 8), children: [
-          _row(Icons.notifications_active_outlined, 'Notifications', 'Prayer alerts and reminders', _p.notifications,
-              () async => AndroidBridge.requestNotifications()),
+          _row(Icons.notifications_active_outlined, 'Notifications', 'Prayer alerts and reminders', _p.notifications, () async {
+            // Android stops showing its dialog after two refusals; the
+            // notification settings are then the only way to allow it.
+            if (!await AndroidBridge.requestNotifications()) await AndroidBridge.openNotificationSettings();
+          }),
           _row(Icons.battery_saver_outlined, 'Unrestricted battery', 'Lets alarms run in the background', _p.batteryUnrestricted,
               AndroidBridge.requestBatteryExemption),
           _row(Icons.alarm_on_rounded, 'Exact alarms', 'Ring at the exact minute', _p.exactAlarms, AndroidBridge.openExactAlarmSettings),

@@ -122,14 +122,17 @@ class AppController extends ChangeNotifier {
   DateTime? _lastOnlineAttempt;
 
   bool get hasLocation => settings.location != null;
-  Mosque? get activeMosque {
-    final id = settings.activeMosqueId;
+
+  Mosque? mosqueById(String? id) {
     if (id == null) return null;
     for (final m in mosques) {
       if (m.id == id) return m;
     }
     return null;
   }
+
+  /// The default mosque: used for every prayer without a choice of its own.
+  Mosque? get activeMosque => mosqueById(settings.activeMosqueId);
 
   // -------------------------------------------------------------------------
   // Startup
@@ -191,6 +194,9 @@ class AppController extends ChangeNotifier {
         qada = {for (final p in Prayer.fard) if (j[p.name] is num) p: (j[p.name] as num).toInt()};
       }
     } catch (_) {}
+    // One-off mosque choices for days that have passed are no longer needed.
+    final now = DateTime.now();
+    settings = settings.withoutMosqueChoices(fromDayKey: TimeFmt.key(DateTime(now.year, now.month, now.day - 2)));
     tasbih = TasbihState.fromJson(_tryDecode(_prefs.getString(_kTasbih)));
     final ls = _prefs.getInt(_kLastSync);
     if (ls != null) lastSync = DateTime.fromMillisecondsSinceEpoch(ls);
@@ -517,12 +523,14 @@ class AppController extends ChangeNotifier {
   Future<void> deleteMosque(String id) async {
     mosques.removeWhere((m) => m.id == id);
     await _saveMosques();
-    if (settings.activeMosqueId == id) {
-      final next = mosques.isEmpty ? null : mosques.first.id;
-      await updateSettings((s) => next == null ? s.copyWith(clearActiveMosque: true) : s.copyWith(activeMosqueId: next));
-    } else {
-      notifyListeners();
-    }
+    final wasDefault = settings.activeMosqueId == id;
+    final next = mosques.isEmpty ? null : mosques.first.id;
+    // Also forgets every per-prayer / per-day choice that used this mosque.
+    await updateSettings((s) {
+      final cleaned = s.withoutMosqueChoices(id: id);
+      if (!wasDefault) return cleaned;
+      return next == null ? cleaned.copyWith(clearActiveMosque: true) : cleaned.copyWith(activeMosqueId: next);
+    });
   }
 
   /// [newIndex] is already adjusted for the removed item (onReorderItem).
@@ -536,8 +544,29 @@ class AppController extends ChangeNotifier {
   Future<void> setActiveMosque(String? id) =>
       updateSettings((s) => id == null ? s.copyWith(clearActiveMosque: true) : s.copyWith(activeMosqueId: id));
 
+  /// Chooses where [prayer] (every prayer when null) is prayed: as the usual
+  /// choice when [date] is null, otherwise for that date only. A null [choice]
+  /// goes back to the default mosque / the usual choice.
+  Future<void> setMosqueChoice({Prayer? prayer, DateTime? date, MosqueChoice? choice}) => updateSettings((s) {
+        var out = s;
+        for (final p in prayer == null ? Prayer.fard : [prayer]) {
+          out = date == null ? out.withPrayerMosque(p, choice) : out.withDayMosque(TimeFmt.key(date), p, choice);
+        }
+        return out;
+      });
+
+  /// The congregation planned for prayer [p] on [day], if any.
+  Jamaah? jamaahFor(PrayerDay day, Prayer p) => IqamahCalc.resolve(settings, mosques, day, p, tzh);
+
+  /// Iqamah time at [mosque], or at the mosque planned for the prayer.
   DateTime? iqamahFor(PrayerDay day, Prayer p, [Mosque? mosque]) =>
-      IqamahCalc.time(mosque ?? activeMosque, day, p, tzh);
+      mosque != null ? IqamahCalc.time(mosque, day, p, tzh) : jamaahFor(day, p)?.at;
+
+  /// When the alerts for prayer [p] on [day] fire (null when its alert is off).
+  PrayerAlertTimes? alertTimesFor(PrayerDay day, Prayer p) {
+    if (!p.isFard) return null;
+    return AlarmPlanner.prayerAlerts(settings.alert(AlertKey.forPrayer(p)), day[p], jamaahFor(day, p));
+  }
 
   String nextMosqueName() {
     var n = mosques.length + 1;
@@ -697,7 +726,7 @@ class AppController extends ChangeNotifier {
     }
     final start = tzh.today();
     final days = daysFrom(DateTime(start.year, start.month, start.day - 1), Platform.isAndroid ? 31 : 3);
-    _events = AlarmPlanner.plan(days: days, s: settings, mosque: activeMosque, tzh: tzh, place: loc.name);
+    _events = AlarmPlanner.plan(days: days, s: settings, mosques: mosques, tzh: tzh, place: loc.name);
     if (Platform.isAndroid) {
       await AndroidBridge.schedule({
         'events': _events.take(400).map((e) => e.toJson()).toList(),

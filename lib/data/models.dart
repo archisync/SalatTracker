@@ -121,13 +121,22 @@ enum AlertKey {
   isha('Isha', Icons.bedtime_rounded),
   tahajjud('Tahajjud (last third)', Icons.auto_awesome_rounded),
   duha('Ishraq / Duha', Icons.light_mode_rounded),
-  suhoor('Suhoor (Imsak)', Icons.free_breakfast_rounded),
+  suhoor('Sehri / Suhoor', Icons.free_breakfast_rounded),
   forbidden('Prohibited times', Icons.do_not_disturb_on_rounded),
   friday('Friday · Surah al-Kahf', Icons.menu_book_rounded);
 
   const AlertKey(this.label, this.icon);
   final String label;
   final IconData icon;
+
+  static AlertKey forPrayer(Prayer p) => switch (p) {
+        Prayer.fajr => AlertKey.fajr,
+        Prayer.sunrise => AlertKey.sunrise,
+        Prayer.dhuhr => AlertKey.dhuhr,
+        Prayer.asr => AlertKey.asr,
+        Prayer.maghrib => AlertKey.maghrib,
+        Prayer.isha => AlertKey.isha,
+      };
 
   bool get isPrayer => index <= AlertKey.isha.index && this != AlertKey.sunrise;
   Prayer? get prayer => switch (this) {
@@ -150,10 +159,12 @@ class AlertConfig {
   /// Extra reminder N minutes before the time (0 = off).
   final int preMinutes;
 
-  /// Ring at the active mosque's iqamah time instead of the adhan time.
+  /// Ring at the iqamah time of the mosque chosen for this prayer instead of
+  /// the adhan time.
   final bool atIqamah;
 
-  /// Extra reminder N minutes before iqamah (0 = off).
+  /// Remind N minutes before iqamah (0 = off). Together with [atIqamah] this
+  /// takes over: the alert rings N minutes before iqamah instead of at it.
   final int iqamahReminder;
 
   /// Custom message shown in the notification / alarm (empty = default).
@@ -211,9 +222,9 @@ class AlertConfig {
       sound: _enumByName(AlertSound.values, j['sound'], fallback.sound),
       customSound: _str(j['custom'], ''),
       vibrate: _bool(j['vib'], fallback.vibrate),
-      preMinutes: _int(j['pre'], fallback.preMinutes),
+      preMinutes: _int(j['pre'], fallback.preMinutes).clamp(0, 240),
       atIqamah: _bool(j['iqamah'], false),
-      iqamahReminder: _int(j['iqr'], 0),
+      iqamahReminder: _int(j['iqr'], 0).clamp(0, 120),
       message: _str(j['msg'], ''),
     );
   }
@@ -270,6 +281,7 @@ class AppSettings {
   final double textScale;
 
   // Today screen sections
+  final bool showFasting;
   final bool showSunPath;
   final bool showProhibited;
   final bool showExtraTimes;
@@ -316,7 +328,15 @@ class AppSettings {
   final bool popupOnTop;
 
   final bool onboarded;
+
+  /// The default mosque, used for every prayer that has no choice of its own.
   final String? activeMosqueId;
+
+  /// The usual mosque for individual prayers (overrides the default one).
+  final Map<Prayer, MosqueChoice> prayerMosques;
+
+  /// One-off choices for a single date, keyed by `yyyy-MM-dd`.
+  final Map<String, Map<Prayer, MosqueChoice>> dayMosques;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -328,6 +348,7 @@ class AppSettings {
     this.dynamicSky = true,
     this.haptics = true,
     this.textScale = 1.0,
+    this.showFasting = true,
     this.showSunPath = true,
     this.showProhibited = true,
     this.showExtraTimes = true,
@@ -362,6 +383,8 @@ class AppSettings {
     this.popupOnTop = true,
     this.onboarded = false,
     this.activeMosqueId,
+    this.prayerMosques = const {},
+    this.dayMosques = const {},
   });
 
   CalcMethod get method => CalcMethod.byId(methodId);
@@ -378,6 +401,7 @@ class AppSettings {
     bool? dynamicSky,
     bool? haptics,
     double? textScale,
+    bool? showFasting,
     bool? showSunPath,
     bool? showProhibited,
     bool? showExtraTimes,
@@ -413,6 +437,8 @@ class AppSettings {
     bool? onboarded,
     String? activeMosqueId,
     bool clearActiveMosque = false,
+    Map<Prayer, MosqueChoice>? prayerMosques,
+    Map<String, Map<Prayer, MosqueChoice>>? dayMosques,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -424,6 +450,7 @@ class AppSettings {
         dynamicSky: dynamicSky ?? this.dynamicSky,
         haptics: haptics ?? this.haptics,
         textScale: textScale ?? this.textScale,
+        showFasting: showFasting ?? this.showFasting,
         showSunPath: showSunPath ?? this.showSunPath,
         showProhibited: showProhibited ?? this.showProhibited,
         showExtraTimes: showExtraTimes ?? this.showExtraTimes,
@@ -458,10 +485,62 @@ class AppSettings {
         popupOnTop: popupOnTop ?? this.popupOnTop,
         onboarded: onboarded ?? this.onboarded,
         activeMosqueId: clearActiveMosque ? null : (activeMosqueId ?? this.activeMosqueId),
+        prayerMosques: prayerMosques ?? this.prayerMosques,
+        dayMosques: dayMosques ?? this.dayMosques,
       );
 
   AppSettings withAlert(AlertKey k, AlertConfig c) => copyWith(alerts: {...alerts, k: c});
   AppSettings withAdjust(Prayer p, int v) => copyWith(adjustments: {...adjustments, p: v});
+
+  /// Sets the usual mosque for [p]; null goes back to the default mosque.
+  AppSettings withPrayerMosque(Prayer p, MosqueChoice? c) {
+    final m = {...prayerMosques};
+    if (c == null) {
+      m.remove(p);
+    } else {
+      m[p] = c;
+    }
+    return copyWith(prayerMosques: m);
+  }
+
+  /// Sets the mosque for [p] on one date only; null goes back to the usual one.
+  AppSettings withDayMosque(String dayKey, Prayer p, MosqueChoice? c) {
+    final day = <Prayer, MosqueChoice>{...?dayMosques[dayKey]};
+    if (c == null) {
+      day.remove(p);
+    } else {
+      day[p] = c;
+    }
+    final all = {...dayMosques};
+    if (day.isEmpty) {
+      all.remove(dayKey);
+    } else {
+      all[dayKey] = day;
+    }
+    return copyWith(dayMosques: all);
+  }
+
+  /// Drops every choice that points at the mosque [id] (it was deleted) and
+  /// every one-off choice for a date before [fromDayKey].
+  AppSettings withoutMosqueChoices({String? id, String? fromDayKey}) {
+    bool keep(MosqueChoice c) => id == null || c.mosqueId != id;
+    final days = <String, Map<Prayer, MosqueChoice>>{};
+    for (final e in dayMosques.entries) {
+      if (fromDayKey != null && e.key.compareTo(fromDayKey) < 0) continue;
+      final day = {
+        for (final x in e.value.entries)
+          if (keep(x.value)) x.key: x.value,
+      };
+      if (day.isNotEmpty) days[e.key] = day;
+    }
+    return copyWith(
+      prayerMosques: {
+        for (final x in prayerMosques.entries)
+          if (keep(x.value)) x.key: x.value,
+      },
+      dayMosques: days,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'themeMode': themeMode.name,
@@ -473,6 +552,7 @@ class AppSettings {
         'dynamicSky': dynamicSky,
         'haptics': haptics,
         'textScale': textScale,
+        'showFasting': showFasting,
         'showSunPath': showSunPath,
         'showProhibited': showProhibited,
         'showExtraTimes': showExtraTimes,
@@ -507,6 +587,10 @@ class AppSettings {
         'popupOnTop': popupOnTop,
         'onboarded': onboarded,
         'activeMosqueId': activeMosqueId,
+        'prayerMosques': {for (final e in prayerMosques.entries) e.key.name: e.value.toJson()},
+        'dayMosques': {
+          for (final d in dayMosques.entries) d.key: {for (final e in d.value.entries) e.key.name: e.value.toJson()},
+        },
       };
 
   static AppSettings fromJson(Map<String, dynamic> j) {
@@ -525,6 +609,24 @@ class AppSettings {
         if (al[k.name] != null) alerts[k] = AlertConfig.fromJson(al[k.name], AlertConfig.defaultFor(k));
       }
     }
+    Map<Prayer, MosqueChoice> choices(Object? m) {
+      final out = <Prayer, MosqueChoice>{};
+      if (m is! Map) return out;
+      for (final p in Prayer.fard) {
+        final c = MosqueChoice.fromJson(m[p.name]);
+        if (c != null) out[p] = c;
+      }
+      return out;
+    }
+
+    final dayMosques = <String, Map<Prayer, MosqueChoice>>{};
+    final dm = j['dayMosques'];
+    if (dm is Map) {
+      for (final e in dm.entries) {
+        final day = choices(e.value);
+        if (e.key is String && day.isNotEmpty) dayMosques[e.key as String] = day;
+      }
+    }
     return AppSettings(
       themeMode: _enumByName(ThemeMode.values, j['themeMode'], d.themeMode),
       palette: _enumByName(AppPalette.values, j['palette'], d.palette),
@@ -535,6 +637,7 @@ class AppSettings {
       dynamicSky: _bool(j['dynamicSky'], d.dynamicSky),
       haptics: _bool(j['haptics'], d.haptics),
       textScale: _dbl(j['textScale'], d.textScale).clamp(0.85, 1.3).toDouble(),
+      showFasting: _bool(j['showFasting'], d.showFasting),
       showSunPath: _bool(j['showSunPath'], d.showSunPath),
       showProhibited: _bool(j['showProhibited'], d.showProhibited),
       showExtraTimes: _bool(j['showExtraTimes'], d.showExtraTimes),
@@ -569,6 +672,8 @@ class AppSettings {
       popupOnTop: _bool(j['popupOnTop'], d.popupOnTop),
       onboarded: _bool(j['onboarded'], d.onboarded),
       activeMosqueId: j['activeMosqueId'] is String ? j['activeMosqueId'] as String : null,
+      prayerMosques: choices(j['prayerMosques']),
+      dayMosques: dayMosques,
     );
   }
 }
@@ -576,6 +681,44 @@ class AppSettings {
 // ---------------------------------------------------------------------------
 // Mosques
 // ---------------------------------------------------------------------------
+
+/// Where one prayer is prayed in congregation: at a saved mosque, at a one-off
+/// time, or nowhere (no iqamah is shown and alerts follow the adhan).
+class MosqueChoice {
+  final String? mosqueId;
+
+  /// A one-off jama'ah time in minutes after local midnight.
+  final int? customMinutes;
+
+  const MosqueChoice.mosque(String id)
+      : mosqueId = id,
+        customMinutes = null;
+  const MosqueChoice.time(int minutes)
+      : mosqueId = null,
+        customMinutes = minutes;
+  const MosqueChoice.none()
+      : mosqueId = null,
+        customMinutes = null;
+
+  bool get isNone => mosqueId == null && customMinutes == null;
+
+  Map<String, dynamic> toJson() => {'m': mosqueId, 't': customMinutes};
+
+  static MosqueChoice? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final m = j['m'], t = j['t'];
+    if (m is String && m.isNotEmpty) return MosqueChoice.mosque(m);
+    if (t is num) return MosqueChoice.time(t.toInt().clamp(0, 24 * 60 - 1));
+    return const MosqueChoice.none();
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is MosqueChoice && other.mosqueId == mosqueId && other.customMinutes == customMinutes;
+
+  @override
+  int get hashCode => Object.hash(mosqueId, customMinutes);
+}
 
 enum IqamahMode { offset, fixed }
 

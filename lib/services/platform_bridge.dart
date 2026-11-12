@@ -58,6 +58,10 @@ class AndroidBridge {
   static Future<bool> openAutostartSettings() async => (await _call<bool>('openAutostart')) ?? false;
   static Future<bool> hasCompass() async => (await _call<bool>('hasCompass')) ?? false;
 
+  /// Whether this kind of device can have a compass at all. Laptops and
+  /// desktops have no magnetometer, so the Qibla compass is Android-only.
+  static bool get compassAvailable => Platform.isAndroid;
+
   /// Lets the user pick an alarm/ringtone or an audio file. Returns (uri, title).
   static Future<(String, String)?> pickSound({bool file = false}) async {
     final m = await _call<Map>('pickSound', {'source': file ? 'file' : 'ringtone'});

@@ -88,9 +88,16 @@ class AppearanceSettingsPage extends StatelessWidget {
           ),
           SettingsGroup(title: 'Today screen', children: [
             SwitchTile(
+              icon: Icons.restaurant_rounded,
+              title: 'Sehri & Iftar',
+              subtitle: 'End of Sehri and Iftar time, with a countdown',
+              value: s.showFasting,
+              onChanged: (v) => set((x) => x.copyWith(showFasting: v)),
+            ),
+            SwitchTile(
               icon: Icons.wb_sunny_outlined,
               title: 'Sun path',
-              subtitle: 'Arc of the sun with the prohibited windows',
+              subtitle: 'Arc of the sun above the sunrise and sunset times',
               value: s.showSunPath,
               onChanged: (v) => set((x) => x.copyWith(showSunPath: v)),
             ),

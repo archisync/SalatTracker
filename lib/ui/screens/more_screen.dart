@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/platform_bridge.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'about_screen.dart';
@@ -17,7 +18,7 @@ class MoreScreen extends StatelessWidget {
     void go(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
     final tiles = <(IconData, String, String, Widget)>[
       (Icons.calendar_month_rounded, 'Timetable', 'Monthly prayer times', const CalendarScreen()),
-      (Icons.explore_rounded, 'Qibla', 'Direction to the Kaaba', const QiblaScreen()),
+      if (AndroidBridge.compassAvailable) (Icons.explore_rounded, 'Qibla', 'Direction to the Kaaba', const QiblaScreen()),
       (Icons.radio_button_checked_rounded, 'Tasbih', 'Digital dhikr counter', const TasbihScreen()),
       (Icons.settings_rounded, 'Settings', 'Everything, your way', const SettingsScreen()),
       (Icons.menu_book_rounded, 'Guide', 'Madhabs, times & sources', const AboutScreen()),
@@ -28,7 +29,7 @@ class MoreScreen extends StatelessWidget {
       body: LayoutBuilder(builder: (context, box) {
         final cols = box.maxWidth > 700 ? 3 : 2;
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+          padding: EdgeInsets.fromLTRB(16, 4, 16, scrollBottomPadding(context)),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.15),
           itemCount: tiles.length,
           itemBuilder: (context, i) {

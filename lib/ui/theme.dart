@@ -151,6 +151,13 @@ class Sky {
     return c.map((x) => Color.lerp(x, const Color(0xFF020814), 0.25)!).toList();
   }
 
+  /// The hero card while prayer is prohibited (sunrise, zawal, sunset).
+  static List<Color> prohibited({bool dark = false}) {
+    const c = [Color(0xFF7F1D1D), Color(0xFFB91C1C), Color(0xFFE5484D)];
+    if (!dark) return c;
+    return c.map((x) => Color.lerp(x, const Color(0xFF140202), 0.25)!).toList();
+  }
+
   static List<Color> brand(AppPalette p) => switch (p) {
         AppPalette.sky => const [Color(0xFF0B7BD8), Color(0xFF1CA3EC), Color(0xFF62CFFF)],
         AppPalette.azure => const [Color(0xFF1D3FB8), Color(0xFF2563EB), Color(0xFF60A5FA)],

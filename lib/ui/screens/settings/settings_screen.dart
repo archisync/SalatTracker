@@ -25,7 +25,7 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+        padding: EdgeInsets.fromLTRB(16, 0, 16, scrollBottomPadding(context)),
         children: [
           SettingsGroup(title: 'General', children: [
             SettingTile(

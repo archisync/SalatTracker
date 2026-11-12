@@ -126,7 +126,7 @@ class _QiblaScreenState extends State<QiblaScreen> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(title: const Text('Qibla direction')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
+        padding: EdgeInsets.fromLTRB(16, 8, 16, scrollBottomPadding(context)),
         children: [
           AppCard(
             padding: const EdgeInsets.fromLTRB(16, 22, 16, 22),

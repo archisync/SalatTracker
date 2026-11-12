@@ -24,25 +24,28 @@
 - **23 calculation methods** (MWL, Karachi, ISNA, Umm al-Qura, Egypt, Moonsighting Committee, Diyanet, JAKIM, KEMENAG, Dubai, Gulf, …), chosen automatically by country.
 - High-latitude rules, Ja'fari midnight, per-prayer minute adjustments, Imsak offset.
 - **Sunrise, sunset, zawal** and the **prohibited windows** (default 15 min each, configurable) on a live sun-path chart, plus the nafl-disliked periods after Fajr and Asr.
+- **Sehri & Iftar** card with a live countdown (Iftar = Maghrib, Sehri ends the configurable Imsak margin before Fajr — both from the same source as the prayer times).
+- The header card **turns red while prayer is prohibited**.
 - Extra times: Imsak, Ishraq/Duha, best Duha time, Islamic midnight, first and last third of the night (Tahajjud).
 - Hijri date with ±3-day adjustment and an optional "day starts at Maghrib" mode; Islamic occasions and white days highlighted.
 
 ### Alarms & notifications
 - Per alert: **Off / Notification / Full alarm**, sound (4 original built-in tones, system sound, or **your own file such as an adhan MP3**), vibration, reminder X minutes before, **custom message**, and a test button.
-- Ring at **iqamah instead of adhan**, or get a "leave for the mosque" reminder before iqamah.
-- Extra reminders: Fajr ending (before sunrise), Tahajjud, Duha, Suhoor/Imsak (Ramadan only, or always), prohibited-time start, Friday Surah al-Kahf.
+- Ring at **iqamah instead of adhan**, or get a "leave for the mosque" reminder before iqamah. With both set, the alert rings that many minutes before iqamah instead of at it.
+- Reminder minutes move one minute at a time, or tap the number to type it. Each prayer on the Today screen shows when its reminder will ring.
+- Extra reminders: Fajr ending (before sunrise), Tahajjud, Duha, Sehri/Imsak (Ramadan only, or always), prohibited-time start, Friday Surah al-Kahf.
 - Snooze and auto-stop length.
 - **Android:** native AlarmManager scheduling (alarm-clock mode), full-screen lock-screen alarm, survives reboot and time-zone changes, persistent next-prayer countdown notification, **home-screen widget**, and one-tap fixes for battery optimisation, exact alarms, full-screen permission and OEM auto-start managers.
 - **Windows:** native C++ tray icon, **starts with Windows** (minimised to tray), close-to-tray, Windows toast notifications, and full alarms that ring and pop up **on top of all windows** with your message.
 
 ### Mosques
 - Unlimited mosques (Mosque 1, Mosque 2, Mosque 3, …), each with iqamah per prayer as **minutes after adhan** or a **fixed time**, multiple Jumu'ah times, location, distance and notes.
-- One active mosque drives the iqamah times shown on the Today screen and in alarms.
+- A **default mosque** drives the iqamah times shown on the Today screen and in alarms. Any prayer can have its **own usual mosque**, and any single **date** can be planned differently (another mosque, a one-off jama'ah time, or no mosque) without changing the usual plan.
 
 ### Tracker, Qibla & Tasbih
 - Mark each prayer as in jama'ah / on time / late / made up / missed; extras (Witr, Tahajjud, Duha, Sunnah, Quran, fasting).
 - Streaks, 30-day chart, per-prayer consistency, automatic **qada counter**.
-- Qibla compass (fused rotation-vector sensor, alignment haptics) and bearing/distance on desktop.
+- Qibla compass on Android (fused rotation-vector sensor, alignment haptics), with bearing and distance. Not shown on Windows, where there is no compass sensor.
 - Tasbih counter with presets, targets and the 33/33/34 after-prayer mode.
 
 ### Look & feel

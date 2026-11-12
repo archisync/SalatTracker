@@ -5,10 +5,16 @@ import 'package:flutter/material.dart';
 import '../../core/prayer_models.dart';
 import 'common.dart';
 
-/// The sun's path from sunrise to sunset, with the three prohibited windows
-/// (sunrise, zawal, sunset) highlighted and the sun's current position.
+/// Sunrise, zawal and sunset, optionally with the sun's path between them:
+/// the three prohibited windows highlighted and the sun's current position.
 class SunArcCard extends StatelessWidget {
-  const SunArcCard({super.key});
+  const SunArcCard({super.key, this.showArc = true, this.trailing});
+
+  /// Draw the arc above the three times.
+  final bool showArc;
+
+  /// Optional action at the end of the header (e.g. the sunrise alert).
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -22,50 +28,61 @@ class SunArcCard extends StatelessWidget {
     final sunset = day.sunset;
 
     return AppCard(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      padding: EdgeInsets.fromLTRB(18, trailing == null ? 16 : 8, trailing == null ? 18 : 8, 14),
       child: Column(children: [
         Row(children: [
           Icon(Icons.wb_sunny_outlined, size: 18, color: cs.primary),
           const SizedBox(width: 8),
-          Text('Sun path', style: Theme.of(context).textTheme.titleSmall),
-          const Spacer(),
+          Expanded(
+            child: Text(showArc ? 'Sun path' : 'Sunrise & sunset',
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
+          ),
           Text('Daylight ${TimeFmt.humanDuration(sunset.difference(sunrise))}',
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+          ?trailing,
         ]),
-        const SizedBox(height: 8),
-        ValueListenableBuilder<DateTime>(
-          valueListenable: c.clock,
-          builder: (context, now, _) => SizedBox(
-            height: 120,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _ArcPainter(
-                day: day,
-                now: now,
-                primary: cs.primary,
-                track: cs.outlineVariant,
-                danger: const Color(0xFFEF4444),
-                sun: const Color(0xFFFFB020),
+        if (showArc) ...[
+          const SizedBox(height: 8),
+          Padding(
+            padding: EdgeInsets.only(right: trailing == null ? 0 : 10),
+            child: ValueListenableBuilder<DateTime>(
+              valueListenable: c.clock,
+              builder: (context, now, _) => SizedBox(
+                height: 120,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _ArcPainter(
+                    day: day,
+                    now: now,
+                    primary: cs.primary,
+                    track: cs.outlineVariant,
+                    danger: const Color(0xFFEF4444),
+                    sun: const Color(0xFFFFB020),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
+        ],
         const SizedBox(height: 8),
-        Row(children: [
-          _Label(icon: Icons.wb_twilight_rounded, title: 'Sunrise', time: f(sunrise)),
-          _Label(icon: Icons.light_mode_rounded, title: 'Zawal', time: f(day.solarNoon), center: true),
-          _Label(icon: Icons.wb_twilight, title: 'Sunset', time: f(sunset), end: true),
-        ]),
+        Padding(
+          padding: EdgeInsets.only(right: trailing == null ? 0 : 10),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _Label(title: 'Sunrise', time: f(sunrise), note: 'Fajr ends'),
+            _Label(title: 'Zawal', time: f(day.solarNoon), note: 'Dhuhr follows', center: true),
+            _Label(title: 'Sunset', time: f(sunset), note: 'Maghrib', end: true),
+          ]),
+        ),
       ]),
     );
   }
 }
 
 class _Label extends StatelessWidget {
-  const _Label({required this.icon, required this.title, required this.time, this.center = false, this.end = false});
-  final IconData icon;
+  const _Label({required this.title, required this.time, required this.note, this.center = false, this.end = false});
   final String title;
   final String time;
+  final String note;
   final bool center;
   final bool end;
 
@@ -77,7 +94,8 @@ class _Label extends StatelessWidget {
         crossAxisAlignment: center ? CrossAxisAlignment.center : (end ? CrossAxisAlignment.end : CrossAxisAlignment.start),
         children: [
           Text(title, style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
-          Text(time, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+          Text(time, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, fontFeatures: [FontFeature.tabularFigures()])),
+          Text(note, style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
         ],
       ),
     );

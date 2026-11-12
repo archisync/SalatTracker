@@ -32,8 +32,12 @@ class SkyHero extends StatelessWidget {
       builder: (context, now, _) {
         final m = c.momentAt(now);
         final phase = c.settings.dynamicSky ? skyPhaseFor(c, now) : null;
-        final colors = phase == null ? Sky.brand(c.settings.palette) : Sky.colors(phase, dark: dark);
-        final night = phase == SkyPhase.night || phase == SkyPhase.dusk || phase == SkyPhase.dawn;
+        // The whole card turns red while prayer is prohibited.
+        final prohibited = m?.forbidden != null;
+        final colors = prohibited
+            ? Sky.prohibited(dark: dark)
+            : (phase == null ? Sky.brand(c.settings.palette) : Sky.colors(phase, dark: dark));
+        final night = !prohibited && (phase == SkyPhase.night || phase == SkyPhase.dusk || phase == SkyPhase.dawn);
         final loc = c.settings.location;
         final h24 = c.settings.use24h;
         final localNow = c.tzh.local(now);
@@ -41,7 +45,8 @@ class SkyHero extends StatelessWidget {
 
         return ClipRRect(
           borderRadius: BorderRadius.circular(30),
-          child: Container(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 600),
             decoration: BoxDecoration(
               gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
             ),
@@ -70,11 +75,19 @@ class SkyHero extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     if (c.syncing)
                       const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    else
+                    else ...[
+                      // The moon sits in the row, next to the clock, so the
+                      // two can never overlap.
+                      if (night) ...[
+                        Icon(Icons.nightlight_round, size: 16, color: Colors.white.withValues(alpha: 0.9)),
+                        const SizedBox(width: 6),
+                      ],
                       Text(TimeFmt.hm(localNow, h24: h24),
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500, fontFeatures: [FontFeature.tabularFigures()])),
+                    ],
                   ]),
                   const SizedBox(height: 2),
                   Text(
@@ -108,9 +121,22 @@ class _Body extends StatelessWidget {
     final left = m.nextAt.difference(now);
     final nextName = m.next.labelOn(m.nextDay.date);
     final current = m.current;
+    final forbidden = m.forbidden;
+    String f(DateTime t) => TimeFmt.hm(c.tzh.local(t), h24: h24);
+    // Between sunrise and Dhuhr no obligatory prayer is current: show the
+    // prohibited window by name while it lasts, otherwise the Duha period.
     final currentLabel = current == null
-        ? 'Duha time'
+        ? (forbidden == null ? 'Duha time' : forbidden.title.split(' (').first)
         : current.labelOn(c.tzh.local(m.currentStart ?? now));
+    final jamaah = c.jamaahFor(m.nextDay, m.next);
+    // The next alert for the coming prayer that rings before its adhan time.
+    DateTime? reminder;
+    for (final t in c.alertTimesFor(m.nextDay, m.next)?.remindersExcept(m.nextAt) ?? const <DateTime>[]) {
+      if (t.isAfter(now)) {
+        reminder = t;
+        break;
+      }
+    }
     String? endsNote;
     if (current == Prayer.fajr) {
       endsNote = 'Fajr ends at sunrise ${TimeFmt.hm(c.tzh.local(m.currentEnd!), h24: h24)}';
@@ -123,14 +149,24 @@ class _Body extends StatelessWidget {
           ? 'Best before midnight ${TimeFmt.hm(c.tzh.local(mid), h24: h24)}'
           : 'Past midnight · pray before Fajr';
     } else if (current == null && c.today != null) {
-      endsNote = 'Ishraq from ${TimeFmt.hm(c.tzh.local(c.today!.ishraq), h24: h24)}';
+      final t = c.today!;
+      endsNote = now.isBefore(t.ishraq)
+          ? 'Ishraq from ${f(t.ishraq)}'
+          : now.isBefore(t.duhaEnd)
+              ? 'Duha may be prayed until ${f(t.duhaEnd)}'
+              : 'Dhuhr begins at ${f(t[Prayer.dhuhr])}';
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('NOW', style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 11, letterSpacing: 1.6, fontWeight: FontWeight.w600)),
+            Text(forbidden == null ? 'NOW' : 'NOW · PRAYER PROHIBITED',
+                style: TextStyle(
+                    color: Colors.white.withValues(alpha: forbidden == null ? 0.75 : 0.95),
+                    fontSize: 11,
+                    letterSpacing: forbidden == null ? 1.6 : 1.1,
+                    fontWeight: FontWeight.w600)),
             Text(currentLabel,
                 style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w600, height: 1.15)),
             if (c.settings.showArabic && current != null)
@@ -156,19 +192,13 @@ class _Body extends StatelessWidget {
           icon: m.next.icon,
           label: 'Next · $nextName ${TimeFmt.hm(c.tzh.local(m.nextAt), h24: h24)}',
         ),
-        if (c.activeMosque != null && m.next.isFard)
-          Builder(builder: (_) {
-            final iq = c.iqamahFor(m.nextDay, m.next);
-            return iq == null
-                ? const SizedBox.shrink()
-                : Pill(onDark: true, icon: Icons.groups_rounded, label: 'Iqamah ${TimeFmt.hm(c.tzh.local(iq), h24: h24)}');
-          }),
-        if (m.forbidden != null)
+        if (jamaah != null) Pill(onDark: true, icon: Icons.groups_rounded, label: 'Iqamah ${f(jamaah.at)} · ${jamaah.place}'),
+        if (reminder != null) Pill(onDark: true, icon: Icons.notifications_active_outlined, label: 'Reminder ${f(reminder)}'),
+        if (forbidden != null)
           Pill(
             onDark: true,
-            color: const Color(0xFFFFD6D6),
             icon: Icons.do_not_disturb_on_rounded,
-            label: 'Prohibited until ${TimeFmt.hm(c.tzh.local(m.forbidden!.end), h24: h24)}',
+            label: 'Prohibited until ${f(forbidden.end)}',
           ),
       ]),
     ]);
@@ -257,12 +287,6 @@ class _SkyDecor extends CustomPainter {
         star.color = Colors.white.withValues(alpha: 0.25 + rnd.nextDouble() * 0.6);
         canvas.drawCircle(o, rnd.nextDouble() * 1.3 + 0.3, star);
       }
-      // Crescent moon
-      final mc = Offset(size.width - 54, 52);
-      canvas.saveLayer(Rect.fromCircle(center: mc, radius: 40), Paint());
-      canvas.drawCircle(mc, 22, Paint()..color = Colors.white.withValues(alpha: 0.9));
-      canvas.drawCircle(mc + const Offset(9, -7), 19, Paint()..blendMode = BlendMode.dstOut);
-      canvas.restore();
     } else {
       final sun = Offset(size.width - 40, 30);
       canvas.drawCircle(

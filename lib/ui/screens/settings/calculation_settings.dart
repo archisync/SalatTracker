@@ -170,8 +170,8 @@ class CalculationSettingsPage extends StatelessWidget {
             ),
             SettingTile(
               icon: Icons.free_breakfast_outlined,
-              title: 'Imsak',
-              subtitle: '${s.imsakMinutes} minutes before Fajr',
+              title: 'Sehri ends (Imsak)',
+              subtitle: s.imsakMinutes == 0 ? 'At Fajr' : '${s.imsakMinutes} minutes before Fajr',
               trailing: Stepper2(
                 value: s.imsakMinutes,
                 min: 0,

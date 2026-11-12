@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../services/alarm_planner.dart';
+import '../services/platform_bridge.dart';
 import 'screens/alarm_overlay.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/more_screen.dart';
@@ -33,22 +34,24 @@ class _AppShellState extends State<AppShell> {
   int _index = 0;
   bool? _wasWide;
 
-  static const _phone = [
-    _Dest(Icons.wb_sunny_outlined, Icons.wb_sunny_rounded, 'Today', TodayScreen()),
-    _Dest(Icons.mosque_outlined, Icons.mosque_rounded, 'Mosques', MosquesScreen()),
-    _Dest(Icons.insights_outlined, Icons.insights_rounded, 'Tracker', TrackerScreen()),
-    _Dest(Icons.explore_outlined, Icons.explore_rounded, 'Qibla', QiblaScreen()),
-    _Dest(Icons.grid_view_outlined, Icons.grid_view_rounded, 'More', MoreScreen()),
+  // The Qibla compass needs a magnetometer, which laptops and desktops do not
+  // have, so it is offered on Android only.
+  static final _phone = [
+    const _Dest(Icons.wb_sunny_outlined, Icons.wb_sunny_rounded, 'Today', TodayScreen()),
+    const _Dest(Icons.mosque_outlined, Icons.mosque_rounded, 'Mosques', MosquesScreen()),
+    const _Dest(Icons.insights_outlined, Icons.insights_rounded, 'Tracker', TrackerScreen()),
+    if (AndroidBridge.compassAvailable) const _Dest(Icons.explore_outlined, Icons.explore_rounded, 'Qibla', QiblaScreen()),
+    const _Dest(Icons.grid_view_outlined, Icons.grid_view_rounded, 'More', MoreScreen()),
   ];
 
-  static const _wide = [
-    _Dest(Icons.wb_sunny_outlined, Icons.wb_sunny_rounded, 'Today', TodayScreen()),
-    _Dest(Icons.calendar_month_outlined, Icons.calendar_month_rounded, 'Timetable', CalendarScreen()),
-    _Dest(Icons.mosque_outlined, Icons.mosque_rounded, 'Mosques', MosquesScreen()),
-    _Dest(Icons.insights_outlined, Icons.insights_rounded, 'Tracker', TrackerScreen()),
-    _Dest(Icons.explore_outlined, Icons.explore_rounded, 'Qibla', QiblaScreen()),
-    _Dest(Icons.radio_button_unchecked, Icons.radio_button_checked_rounded, 'Tasbih', TasbihScreen()),
-    _Dest(Icons.settings_outlined, Icons.settings_rounded, 'Settings', SettingsScreen()),
+  static final _wide = [
+    const _Dest(Icons.wb_sunny_outlined, Icons.wb_sunny_rounded, 'Today', TodayScreen()),
+    const _Dest(Icons.calendar_month_outlined, Icons.calendar_month_rounded, 'Timetable', CalendarScreen()),
+    const _Dest(Icons.mosque_outlined, Icons.mosque_rounded, 'Mosques', MosquesScreen()),
+    const _Dest(Icons.insights_outlined, Icons.insights_rounded, 'Tracker', TrackerScreen()),
+    if (AndroidBridge.compassAvailable) const _Dest(Icons.explore_outlined, Icons.explore_rounded, 'Qibla', QiblaScreen()),
+    const _Dest(Icons.radio_button_unchecked, Icons.radio_button_checked_rounded, 'Tasbih', TasbihScreen()),
+    const _Dest(Icons.settings_outlined, Icons.settings_rounded, 'Settings', SettingsScreen()),
   ];
 
   @override
