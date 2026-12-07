@@ -19,11 +19,15 @@ import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Surface
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
+import java.io.File
+
+class UpdateFileProvider : FileProvider()
 
 class MainActivity : FlutterActivity() {
     private val reqNotif = 5101
@@ -84,6 +88,8 @@ class MainActivity : FlutterActivity() {
                     "pickSound" -> pickSound(call.argument<String>("source") ?: "ringtone", result)
                     "saveFile" -> saveFile(call.argument<String>("name") ?: "backup.json", call.argument<String>("content") ?: "", result)
                     "openFile" -> openFile(result)
+                    "updateCachePath" -> result.success(File(cacheDir, "updates").absolutePath)
+                    "openUpdateInstaller" -> result.success(openUpdateInstaller(call.argument<String>("path")))
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {
@@ -100,6 +106,32 @@ class MainActivity : FlutterActivity() {
         true
     } catch (e: Exception) {
         false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openUpdateInstaller(path: String?): String {
+        if (path == null) return "wrongPackage"
+        val updates = File(cacheDir, "updates").canonicalFile
+        val apk = File(path).canonicalFile
+        if (!apk.isFile || apk.extension != "apk" || !apk.path.startsWith(updates.path + File.separator)) {
+            return "wrongPackage"
+        }
+        val candidate = packageManager.getPackageArchiveInfo(apk.path, 0) ?: return "wrongPackage"
+        val installed = packageManager.getPackageInfo(packageName, 0)
+        val newer = if (Build.VERSION.SDK_INT >= 28) {
+            candidate.longVersionCode > installed.longVersionCode
+        } else {
+            candidate.versionCode > installed.versionCode
+        }
+        if (candidate.packageName != packageName || !newer) return "wrongPackage"
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            return if (open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri()))) "permission" else "failed"
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return if (open(intent)) "opened" else "failed"
     }
 
     // ---------------------------------------------------------------------

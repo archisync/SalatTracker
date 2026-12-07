@@ -35,6 +35,10 @@ Download a published build from [GitHub Releases](../../releases).
 
 **Windows.** Run the setup file. In **Settings → Windows integration**, choose whether the app starts with Windows and whether closing its window leaves it in the tray for reminders.
 
+### Update the app
+
+On Android and Windows, open **Settings → App updates → Check for updates**. Choose **Download update** to fetch the package directly from GitHub, then choose **Install update** after verification. On Android, if prompted, allow installs from Salat Tracker, return to the app, and tap **Install update** again.
+
 ## Screenshots
 
 <p align="center">
@@ -79,7 +83,7 @@ Go to **Settings → Backup & restore → Export to file**. The JSON file contai
 
 Choose **Import from file** to restore a JSON backup, including one downloaded separately from an older version. Importing replaces the data currently in the app. You can also copy and restore a backup using the clipboard.
 
-The app has no accounts, ads or analytics. Prayer and fasting records stay on the device unless you export them. Online timetables and location lookups use third-party services. For offline use, enter your location and select offline calculation.
+The app has no accounts, ads or analytics. Prayer and fasting records stay on the device unless you export them. Online timetables and location lookups use third-party services. Manual update checks and downloads use GitHub. For offline use, enter your location and select offline calculation.
 
 ## Build from source
 

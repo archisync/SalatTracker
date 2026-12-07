@@ -39,9 +39,15 @@ For in-place updates, use the same signing certificate as the previous build and
 
 The tools folder defaults to a folder named `tools` two levels above the checkout. Set `SALAT_TOOLS` to use a different folder. Use the same checkout path for terminal and IDE builds so Flutter, Gradle and CMake can reuse their caches.
 
-To show the project link in **About & guide**, set `SALAT_REPO_URL` to the public repository URL before building.
+The updater uses the official Salat Tracker GitHub repository by default. When building a fork, set `SALAT_REPO_URL` to its public GitHub repository URL before building. This also sets the project link in **About & guide**.
 
 A successful release writes to `compiler\output\vX.Y.Z\`. The files are `SalatTracker-vX.Y.Z.apk` and `SalatTracker-Setup-vX.Y.Z.exe`, depending on the target. Logs are under `compiler\output\logs\`. Upload the packages you intend to distribute to your release page or download host. Keep the build logs and local configuration private.
+
+### Publish updates on GitHub
+
+1. Use a regular local build. Build both platforms in one run if you want both packages to share a version.
+2. Create a public GitHub Release with the tag `vX.Y.Z` from the compiler’s output folder. Attach the APK and Windows setup file to that release with their original names.
+3. Publish the release as stable. The apps select the newest matching stable package and verify its GitHub SHA-256 digest before opening the installer.
 
 ## Version numbers
 

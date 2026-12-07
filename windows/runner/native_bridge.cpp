@@ -4,6 +4,7 @@
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
 #include <mmsystem.h>
+#include <shellapi.h>
 
 #include <fstream>
 #include <sstream>
@@ -211,6 +212,12 @@ void NativeBridge::HandleMethodCall(const flutter::MethodCall<flutter::Encodable
     std::stringstream ss;
     ss << in.rdbuf();
     result->Success(flutter::EncodableValue(ss.str()));
+  } else if (m == "openUpdateInstaller") {
+    const auto path = Widen(GetString(args, "path"));
+    const auto opened = path.size() >= 4 && path.substr(path.size() - 4) == L".exe" &&
+        reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_, L"open", path.c_str(), nullptr,
+                                               nullptr, SW_SHOWNORMAL)) > 32;
+    result->Success(flutter::EncodableValue(opened));
   } else if (m == "quit") {
     result->Success();
     Quit();

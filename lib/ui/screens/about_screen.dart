@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../services/app_updates.dart';
 import '../widgets/common.dart';
 
 const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
-const repoUrl = String.fromEnvironment('REPO_URL');
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
@@ -71,14 +71,14 @@ class AboutScreen extends StatelessWidget {
           section(
             'Privacy',
             'Your prayer and fasting logs stay on this device unless you export them. '
-                'Location searches and online prayer times use the services listed above. You can enter coordinates '
-                'manually and use offline calculation. The app has no ads or analytics.',
+                'Update checks and downloads use GitHub. Location searches and online prayer times use the services listed above. '
+                'You can enter coordinates manually and use offline calculation. The app has no ads or analytics.',
           ),
-          if (repoUrl.isNotEmpty)
+          if (projectUrl.isNotEmpty)
             Center(
               child: TextButton.icon(
                 onPressed: () {
-                  Clipboard.setData(const ClipboardData(text: repoUrl));
+                  Clipboard.setData(const ClipboardData(text: projectUrl));
                   toast(context, 'Project link copied');
                 },
                 icon: const Icon(Icons.code_rounded),

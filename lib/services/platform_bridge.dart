@@ -76,6 +76,9 @@ class AndroidBridge {
   /// Lets the user open a file; returns its text content.
   static Future<String?> openFile() => _call<String>('openFile');
 
+  static Future<String?> updateCachePath() => _call<String>('updateCachePath');
+  static Future<String?> openUpdateInstaller(String path) => _call<String>('openUpdateInstaller', {'path': path});
+
   /// Compass heading in degrees (0 = north) plus sensor accuracy 0..3.
   /// Passing the coordinates lets the native side correct for magnetic
   /// declination, so the heading is relative to true north like the Qibla
@@ -133,6 +136,8 @@ class WindowsBridge {
   static Future<bool> saveFile(String fileName, String content) async =>
       (await _call<bool>('saveFile', {'name': fileName, 'content': content})) ?? false;
   static Future<String?> openFile() => _call<String>('openFile');
+  static Future<bool> openUpdateInstaller(String path) async =>
+      (await _call<bool>('openUpdateInstaller', {'path': path})) ?? false;
   static Future<void> quit() => _call('quit');
 
   /// Absolute path of a bundled asset (sounds) next to the executable.

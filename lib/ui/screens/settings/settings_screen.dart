@@ -12,6 +12,7 @@ import 'calculation_settings.dart';
 import 'jumuah_settings.dart';
 import 'location_settings.dart';
 import 'system_settings.dart';
+import 'updates_settings.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -112,6 +113,15 @@ class SettingsScreen extends StatelessWidget {
               subtitle: 'Export or restore a local backup',
               onTap: () => go(const BackupSettingsPage()),
             ),
+          ]),
+          SettingsGroup(title: 'App', children: [
+            if (Platform.isAndroid || Platform.isWindows)
+              SettingTile(
+                icon: Icons.system_update_outlined,
+                title: 'App updates',
+                subtitle: 'Check and download from GitHub',
+                onTap: () => go(const UpdatesSettingsPage()),
+              ),
             SettingTile(
               icon: Icons.info_outline_rounded,
               title: 'About & guide',

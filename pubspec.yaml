@@ -3,7 +3,7 @@ description: "Salat Tracker - beautiful prayer times, alarms, mosque azan & jama
 publish_to: 'none'
 
 # The local compiler uses this version as the base for release builds.
-version: 1.0.1+108
+version: 1.0.2+109
 environment:
   sdk: ^3.13.7
 
@@ -18,7 +18,9 @@ dependencies:
     sdk: flutter
 
   shared_preferences: ^2.5.6
+  crypto: ^3.0.8
   http: ^1.6.0
+  package_info_plus: ^10.2.2
   geolocator: ^14.1.2
   flutter_timezone: ^5.1.1
   timezone: ^0.11.2
