@@ -1,0 +1,86 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+.vs/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# Distribution packages and local build state
+/dist/
+*.apk
+*.aab
+*.apks
+*.exe
+/compiler/output/
+/compiler/build-state.json
+/android/.kotlin/
+
+# Signing keys, service credentials and private configuration
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+key.properties
+keystore.properties
+.env
+.env.*
+!.env.example
+google-oauth.json
+google-services.json
+client_secret*.json
+service-account*.json
+credentials.json
+
+# User data and private publication materials
+salat-tracker-*.json
+salat_tracker_backup*.json
+/GRANT-APPLICATION.md
+grants.md
+reddit.md
+/pdocx/
+/pdocs/

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081426">
+  <meta name="description" content="Salat Tracker is a free, open-source prayer and fasting app for Android and Windows. Set mosque times, use offline calculations, and keep a local backup.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Salat Tracker · Prayer times and mosque schedules">
+  <meta property="og:description" content="Daily prayer times, mosque schedules, and fasting reminders for Android and Windows.">
+  <title>Salat Tracker · Prayer times and mosque schedules</title>
+  <link rel="icon" href="assets/logo.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-layout">
+      <a class="brand" href="#top"><img src="assets/logo.png" width="36" height="36" alt="">Salat Tracker</a>
+      <nav aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#guides">Guides</a>
+      </nav>
+      <div class="header-controls">
+        <a class="source-link" href="#source" data-repo-path="">GitHub</a>
+        <button class="theme-button" type="button" id="theme-button" aria-label="Switch to light theme" hidden><span aria-hidden="true">☀</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="wrap hero-layout">
+        <div class="hero-copy">
+          <p class="platforms">Android <span></span> Windows</p>
+          <h1 id="hero-title">Prayer times.<br><em>Your mosque.</em></h1>
+          <p>See when the prayer begins, when your mosque holds jamat, and when to leave. Set your reminders and keep your prayer and fasting records on your device.</p>
+          <div class="actions">
+            <a class="button button-primary" href="#download">Get Salat Tracker</a>
+            <a class="button button-outline" href="#screenshots">See screenshots</a>
+          </div>
+          <p class="hero-note">Free and open source under the MIT License.</p>
+        </div>
+        <div class="hero-art">
+          <div class="orbit" aria-hidden="true"></div>
+          <figure class="hero-desktop">
+            <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span>Salat Tracker for Windows</span></div>
+            <img src="assets/screenshots/windows-today.png" width="1920" height="1000" alt="Windows Today screen showing the next prayer countdown, azan and jamat times" fetchpriority="high">
+          </figure>
+          <figure class="hero-phone">
+            <img src="assets/screenshots/android-today.png" width="720" height="1442" alt="Android Today screen with the Dhuhr countdown and quick prayer logging">
+            <figcaption class="sr-only">Salat Tracker for Android</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap feature-section section" id="features" aria-labelledby="features-title">
+      <div class="section-intro">
+        <h2 id="features-title">Plan around the prayers you attend.</h2>
+        <p>A prayer can begin at one time and the congregation at another. Salat Tracker makes room for both in the same timetable.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-slot">
+          <span class="feature-icon" aria-hidden="true">◴</span>
+          <h3>Azan, jamat and Friday</h3>
+          <p>Save your mosque’s fixed times or offsets. Pick another mosque for a single prayer or set a separate time for Jumu’ah.</p>
+        </article>
+        <article class="feature-slot">
+          <span class="feature-icon" aria-hidden="true">◉</span>
+          <h3>Alarms on phone and PC</h3>
+          <p>Choose a notification or a full alarm. Ring at azan, at jamat, or a few minutes before you need to leave.</p>
+        </article>
+        <article class="feature-slot">
+          <span class="feature-icon" aria-hidden="true">☾</span>
+          <h3>Sehri, Iftar and fasting</h3>
+          <p>See when Sehri ends and when Iftar begins. Set reminders for Ramadan or dates you mark in the fasting calendar.</p>
+        </article>
+      </div>
+      <div class="privacy-note">
+        <h3>Keep your records with you.</h3>
+        <p>Use offline prayer calculations after setting your location. Prayer and fasting records stay on your device. Move them to another device with a JSON backup you export yourself.</p>
+      </div>
+    </section>
+
+    <section class="gallery-section section" id="screenshots" aria-labelledby="screenshots-title">
+      <div class="wrap">
+        <div class="gallery-heading">
+          <div class="section-intro">
+            <h2 id="screenshots-title">A look inside the app</h2>
+            <p>Open any screenshot for a closer look.</p>
+          </div>
+          <div class="gallery-controls" id="gallery-controls" role="group" aria-label="Screenshot platform" hidden>
+            <button type="button" data-gallery="android" aria-controls="gallery-android" aria-pressed="true">Android</button>
+            <button type="button" data-gallery="windows" aria-controls="gallery-windows" aria-pressed="false">Windows</button>
+          </div>
+        </div>
+
+        <div class="gallery-panel" id="gallery-android" aria-label="Android screenshots">
+          <div class="gallery-grid gallery-phones">
+            <figure><a href="assets/screenshots/android-today.png" data-preview="Today on Android"><img src="assets/screenshots/android-today.png" width="720" height="1442" loading="lazy" decoding="async" alt="The current prayer, time until Asr, and a quick prompt to log Dhuhr."></a><figcaption>Today</figcaption></figure>
+            <figure><a href="assets/screenshots/android-mosques.png" data-preview="Mosques on Android"><img src="assets/screenshots/android-mosques.png" width="720" height="1444" loading="lazy" decoding="async" alt="A default mosque, its azan and jamat times, and options for one-off changes."></a><figcaption>Mosques</figcaption></figure>
+            <figure><a href="assets/screenshots/android-tracker.png" data-preview="Prayer tracker on Android"><img src="assets/screenshots/android-tracker.png" width="720" height="1268" loading="lazy" decoding="async" alt="Controls for marking each prayer and recording optional practices."></a><figcaption>Prayer tracker</figcaption></figure>
+            <figure><a href="assets/screenshots/android-sawm.png" data-preview="Sawm on Android"><img src="assets/screenshots/android-sawm.png" width="720" height="1444" loading="lazy" decoding="async" alt="Sehri and Iftar times with adjustable reminders."></a><figcaption>Sawm</figcaption></figure>
+            <figure><a href="assets/screenshots/android-more.png" data-preview="More on Android"><img src="assets/screenshots/android-more.png" width="720" height="1444" loading="lazy" decoding="async" alt="Shortcuts to the timetable, Qibla, Tasbih and settings."></a><figcaption>More</figcaption></figure>
+          </div>
+        </div>
+        <div class="gallery-panel" id="gallery-windows" aria-label="Windows screenshots">
+          <div class="gallery-grid gallery-desktops">
+            <figure><a href="assets/screenshots/windows-today.png" data-preview="Today on Windows"><img src="assets/screenshots/windows-today.png" width="1920" height="1000" loading="lazy" decoding="async" alt="Current prayer, countdown, azan and jamat times on Windows."></a><figcaption>Today</figcaption></figure>
+            <figure><a href="assets/screenshots/windows-timetable.png" data-preview="Monthly timetable on Windows"><img src="assets/screenshots/windows-timetable.png" width="1915" height="964" loading="lazy" decoding="async" alt="A month of daily prayer times with a separate sunrise column."></a><figcaption>Monthly timetable</figcaption></figure>
+            <figure><a href="assets/screenshots/windows-mosques.png" data-preview="Mosques on Windows"><img src="assets/screenshots/windows-mosques.png" width="1917" height="997" loading="lazy" decoding="async" alt="Two example mosque schedules and daily, single-day and Friday options."></a><figcaption>Mosques</figcaption></figure>
+            <figure><a href="assets/screenshots/windows-tasbih.png" data-preview="Tasbih on Windows"><img src="assets/screenshots/windows-tasbih.png" width="1920" height="970" loading="lazy" decoding="async" alt="Preset phrases, target counts and the after-prayer mode."></a><figcaption>Tasbih</figcaption></figure>
+            <figure><a href="assets/screenshots/windows-settings.png" data-preview="Settings on Windows"><img src="assets/screenshots/windows-settings.png" width="1916" height="973" loading="lazy" decoding="async" alt="Options for calculation method, Asr rule, adjustments, and Jumu’ah."></a><figcaption>Settings</figcaption></figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section download-section" id="download" aria-labelledby="download-title">
+      <div class="section-intro">
+        <h2 id="download-title">Get Salat Tracker</h2>
+        <p>Choose the package for your device from GitHub Releases.</p>
+      </div>
+      <div class="download-grid">
+        <article class="download-card">
+          <h3>Android</h3>
+          <p>Android 7.0 or newer. Download the APK and open it to install.</p>
+          <a class="button button-primary" href="#source" data-repo-path="/releases">Find the APK</a>
+        </article>
+        <article class="download-card">
+          <h3>Windows</h3>
+          <p>64-bit Windows 10 version 1809 or newer, or Windows 11. Download and run the setup file.</p>
+          <a class="button button-secondary" href="#source" data-repo-path="/releases">Find the installer</a>
+        </article>
+      </div>
+    </section>
+
+    <section class="guide-section section" id="guides" aria-labelledby="guides-title">
+      <div class="wrap guide-layout">
+        <div class="section-intro">
+          <h2 id="guides-title">Setup guides</h2>
+          <p>Start with your location and timetable. Add a mosque or set up a backup when you’re ready.</p>
+          <a class="text-link" href="#source" data-repo-path="#readme">Read the GitHub guide</a>
+        </div>
+        <div class="guide-list">
+          <details open>
+            <summary>Set up prayer times</summary>
+            <p>Open <strong>Settings → Location</strong> and search for a city, use device location, or enter coordinates manually. In <strong>Calculation &amp; madhab</strong>, select a method and Asr rule. Compare the result with the timetable you follow. Select offline calculation to calculate on the device.</p>
+          </details>
+          <details>
+            <summary>Add a mosque and test an alarm</summary>
+            <p>Open <strong>Mosques</strong>, add a mosque, and enter its azan and jamat times. Use <strong>Settings → Jumu’ah (Friday)</strong> for a separate Friday time. In <strong>Alarms &amp; notifications</strong>, choose when to be alerted and run a test. On Android, check exact alarm and notification permissions under <strong>Background &amp; battery</strong>. On Windows, enable the tray option to keep the app running after closing its window.</p>
+          </details>
+          <details>
+            <summary>Export or restore a backup</summary>
+            <p>Open <strong>Settings → Backup &amp; restore → Export to file</strong> and save the JSON file somewhere private. To move your records, open the same screen on the new device and choose <strong>Import from file</strong>. Importing replaces the data currently in the app. If you have a JSON backup from an older version, save it to your device first and import it here.</p>
+          </details>
+          <details>
+            <summary>Build from source</summary>
+            <p>Clone the source, use Flutter 3.47.8 and run <code>flutter pub get</code> and <code>flutter test</code>. On Windows, use <code>compiler\compile.bat android</code> or <code>compiler\compile.bat windows</code> for release packages. Android release builds require a signing key in your user profile’s AndroidKeystores folder.</p>
+            <p><a href="#source" data-repo-path="/blob/main/compiler/README.md">Read the local release guide</a></p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="source">
+    <div class="wrap footer-layout">
+      <div>
+        <a class="brand" href="#top"><img src="assets/logo.png" width="32" height="32" alt="">Salat Tracker</a>
+        <p>An open-source project for Android and Windows.</p>
+        <p id="source-fallback" hidden>The source and downloads are listed in the GitHub repository that publishes this site.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a href="#top" data-repo-path="">Source</a>
+        <a href="#download" data-repo-path="/releases">Releases</a>
+        <a href="#guides" data-repo-path="/issues">Issues</a>
+        <a href="#features" data-repo-path="/blob/main/LICENSE">MIT License</a>
+      </nav>
+    </div>
+  </footer>
+
+  <dialog class="preview" id="preview" aria-labelledby="preview-title">
+    <form method="dialog" class="preview-bar">
+      <p id="preview-title">Screenshot</p>
+      <button type="submit" class="button button-secondary" autofocus>Close</button>
+    </form>
+    <img alt="">
+  </dialog>
+</body>
+</html>
